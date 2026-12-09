@@ -1,0 +1,106 @@
+package id.pbo.resjus.model;
+
+import java.math.BigDecimal;
+
+public class MenuItem {
+    private int idMenu;
+    private String kodeMenu;
+    private String nama;
+    private KategoriMenu kategori;
+    private BigDecimal harga;
+    private int stok;
+    private boolean tersedia;
+
+    public MenuItem(int idMenu, String kodeMenu, String nama, KategoriMenu kategori, BigDecimal harga, int stok,
+            boolean tersedia) {
+
+        if (kodeMenu == null || kodeMenu.isBlank()) {
+            throw new IllegalArgumentException("Kode menu tidak boleh kosong");
+        }
+
+        this.idMenu = idMenu;
+        this.kodeMenu = kodeMenu;
+        this.nama = nama;
+        this.kategori = kategori;
+        this.harga = harga;
+        this.stok = stok;
+        this.tersedia = false;
+    }
+
+    private void validasi(String nama, KategoriMenu kategori,
+            BigDecimal harga, int stok) {
+        if (nama == null || nama.isBlank()) {
+            throw new IllegalArgumentException("Nama menu tidak boleh kosong");
+        }
+        if (kategori == null) {
+            throw new IllegalArgumentException("Kategori harus dipilih");
+        }
+        if (harga == null || harga.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new IllegalArgumentException("Harga harus lebih besar dari 0");
+        }
+        if (stok < 0) {
+            throw new IllegalArgumentException("Stok tidak boleh negatif");
+        }
+    }
+
+    public void ubahData(String nama, KategoriMenu kategori, BigDecimal harga, int stok) {
+        validasi(nama, kategori, harga, stok);
+        this.nama = nama.trim(); // Dilakukan validasi dahulu
+        this.kategori = kategori; // Kemudian baru diubah
+        this.harga = harga;
+        this.stok = stok;
+    }
+
+    public void tambahStok(int jumlah) {
+        if (jumlah <= 0) {
+            throw new IllegalArgumentException("Jumolah harus lebih besar dari 0");
+        }
+
+        stok += jumlah;
+    }
+
+    public void kurangiStok(int jumlah) {
+        if (!stokCukup(jumlah)) {
+            throw new IllegalArgumentException("Stok tidak cukup");
+        }
+
+        stok -= jumlah;
+    }
+
+    public boolean stokCukup(int jumlah) {
+        return jumlah > 0 && jumlah <= stok;
+    }
+
+    public int getIdMenu() {
+        return idMenu;
+    }
+
+    public String getKodeMenu() {
+        return kodeMenu;
+    }
+
+    public String getNama() {
+        return nama;
+    }
+
+    public KategoriMenu getKategori() {
+        return kategori;
+    }
+
+    public BigDecimal getHarga() {
+        return harga;
+    }
+
+    public int getStok() {
+        return stok;
+    }
+
+    public boolean isTersedia() {
+        return tersedia;
+    }
+
+    public void setTersedia(boolean tersedia) {
+        this.tersedia = tersedia;
+    }
+
+}
