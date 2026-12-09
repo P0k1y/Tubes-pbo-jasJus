@@ -1,4 +1,4 @@
-package id.pbo.canteenpos;
+package id.pbo.resjus;
 
 /**
  * Main class untuk aplikasi Campus Canteen POS.
