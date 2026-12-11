@@ -1,4 +1,4 @@
-package id.pbo.canteenpos;
+package id.pbo.resjus;
 
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
