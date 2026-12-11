@@ -3,6 +3,8 @@ package id.pbo.resjus.gui;
 import id.pbo.resjus.model.KategoriMenu;
 import id.pbo.resjus.model.MenuItem;
 import id.pbo.resjus.repository.MenuRepository;
+import id.pbo.resjus.service.KategoriService;
+import id.pbo.resjus.service.MenuService;
 
 import javax.swing.*;
 import javax.swing.table.DefaultTableModel;
@@ -17,6 +19,8 @@ public class PanelMenu extends JPanel {
     private final MenuRepository repo;
 
     private final KategoriRepository kategoriRepo;
+    private final KategoriService kategoriService;
+    private final MenuService menuService;
     private JButton btnKelolaKategori;
 
     private JTable tabelMenu;
@@ -46,6 +50,13 @@ public class PanelMenu extends JPanel {
             KategoriRepository kategoriRepo) {
         this.repo = Objects.requireNonNull(repo);
         this.kategoriRepo = Objects.requireNonNull(kategoriRepo);
+
+        this.kategoriService = new KategoriService(
+                this.kategoriRepo,
+                this.repo);
+        this.menuService = new MenuService(
+                this.repo,
+                this.kategoriRepo);
 
         setLayout(new BorderLayout(8, 8));
         setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
@@ -205,9 +216,20 @@ public class PanelMenu extends JPanel {
 
     private void onTambah() {
         try {
-            MenuItem menu = ambilMenuDariForm(buatIdBaru());
+            KategoriMenu kategori = (KategoriMenu) cmbKategori.getSelectedItem();
 
-            repo.simpan(menu);
+            if (kategori == null) {
+                throw new IllegalArgumentException(
+                        "Silakan pilih kategori menu.");
+            }
+
+            menuService.tambahMenu(
+                    txtKode.getText(),
+                    txtNama.getText(),
+                    kategori.getIdKategori(),
+                    new BigDecimal(txtHarga.getText().trim().replace(",", ".")),
+                    Integer.parseInt(txtStok.getText().trim()),
+                    chkTersedia.isSelected());
 
             muatData();
             bersihkanForm();
@@ -243,33 +265,25 @@ public class PanelMenu extends JPanel {
         }
 
         try {
+            int modelRow = tabelMenu.convertRowIndexToModel(baris);
+
             String kodeLama = modelTabel.getValueAt(
-                    tabelMenu.convertRowIndexToModel(baris), 1).toString();
+                    modelRow, 1).toString();
 
-            MenuItem menuLama = repo.cariKode(kodeLama);
+            KategoriMenu kategori = (KategoriMenu) cmbKategori.getSelectedItem();
 
-            if (menuLama == null) {
+            if (kategori == null) {
                 throw new IllegalArgumentException(
-                        "Menu tidak ditemukan.");
+                        "Silakan pilih kategori menu.");
             }
 
-            MenuItem dataBaru = ambilMenuDariForm(
-                    menuLama.getIdMenu());
-
-            if (!dataBaru.getKodeMenu().equalsIgnoreCase(kodeLama)) {
-                throw new IllegalArgumentException(
-                        "Kode menu tidak boleh diubah.");
-            }
-
-            menuLama.ubahData(
-                    dataBaru.getNama(),
-                    dataBaru.getKategori(),
-                    dataBaru.getHarga(),
-                    dataBaru.getStok());
-
-            menuLama.setTersedia(dataBaru.isTersedia());
-
-            repo.perbarui(menuLama);
+            menuService.ubahMenu(
+                    kodeLama,
+                    txtNama.getText(),
+                    kategori.getIdKategori(),
+                    new BigDecimal(txtHarga.getText().trim().replace(",", ".")),
+                    Integer.parseInt(txtStok.getText().trim()),
+                    chkTersedia.isSelected());
 
             muatData();
             bersihkanForm();
@@ -316,7 +330,7 @@ public class PanelMenu extends JPanel {
             String kode = modelTabel.getValueAt(
                     modelRow, 1).toString();
 
-            repo.hapus(kode);
+            menuService.hapusMenu(kode);
 
             muatData();
             bersihkanForm();
@@ -325,10 +339,10 @@ public class PanelMenu extends JPanel {
                     this,
                     "Menu berhasil dihapus.");
 
-        } catch (IllegalArgumentException ex) {
+        } catch (IllegalArgumentException e) {
             JOptionPane.showMessageDialog(
                     this,
-                    ex.getMessage());
+                    e.getMessage());
         }
     }
 
@@ -337,7 +351,7 @@ public class PanelMenu extends JPanel {
 
         modelTabel.setRowCount(0);
 
-        for (MenuItem menu : repo.cari(kataKunci)) {
+        for (MenuItem menu : menuService.cariMenu(kataKunci)) {
             tambahBaris(menu);
         }
     }
@@ -354,7 +368,7 @@ public class PanelMenu extends JPanel {
         String kode = modelTabel.getValueAt(
                 modelRow, 1).toString();
 
-        MenuItem menu = repo.cariKode(kode);
+        MenuItem menu = menuService.cariKode(kode);
 
         if (menu == null) {
             return;
@@ -416,7 +430,7 @@ public class PanelMenu extends JPanel {
     public void muatData() {
         modelTabel.setRowCount(0);
 
-        for (MenuItem menu : repo.semuaMenu()) {
+        for (MenuItem menu : menuService.semuaMenu()) {
             tambahBaris(menu);
         }
     }
@@ -424,15 +438,11 @@ public class PanelMenu extends JPanel {
     private void onKelolaKategori() {
         DialogKategori dialog = new DialogKategori(
                 SwingUtilities.getWindowAncestor(this),
-                repo,
-                kategoriRepo);
+                kategoriService);
 
         dialog.setVisible(true);
 
-        // Perbarui pilihan kategori setelah dialog ditutup.
         muatKategoriCombo();
-
-        // Perbarui nama kategori pada tabel menu.
         muatData();
     }
 

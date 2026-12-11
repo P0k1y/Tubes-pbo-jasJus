@@ -1,18 +1,16 @@
-
 package id.pbo.resjus.gui;
 
 import id.pbo.resjus.model.KategoriMenu;
-import id.pbo.resjus.repository.KategoriRepository;
-import id.pbo.resjus.repository.MenuRepository;
+import id.pbo.resjus.service.KategoriService;
 
 import javax.swing.*;
 import javax.swing.table.DefaultTableModel;
 import java.awt.*;
+import java.util.Objects;
 
 public class DialogKategori extends JDialog {
 
-    private final KategoriRepository kategoriRepo;
-    private final MenuRepository menuRepo;
+    private final KategoriService service;
 
     private final DefaultTableModel modelTabel;
     private final JTable tabelKategori;
@@ -20,12 +18,13 @@ public class DialogKategori extends JDialog {
 
     public DialogKategori(
             Window owner,
-            MenuRepository menuRepo,
-            KategoriRepository kategoriRepo) {
-        super(owner, "Kelola Kategori", Dialog.ModalityType.APPLICATION_MODAL);
+            KategoriService service) {
+        super(
+                owner,
+                "Kelola Kategori",
+                Dialog.ModalityType.APPLICATION_MODAL);
 
-        this.menuRepo = menuRepo;
-        this.kategoriRepo = kategoriRepo;
+        this.service = Objects.requireNonNull(service);
 
         setLayout(new BorderLayout(8, 8));
         setDefaultCloseOperation(DISPOSE_ON_CLOSE);
@@ -127,15 +126,14 @@ public class DialogKategori extends JDialog {
 
     private void tambahKategori() {
         try {
-            KategoriMenu kategori = kategoriRepo.simpan(txtNama.getText());
+            service.tambahKategori(txtNama.getText());
 
             muatData();
             bersihkanForm();
 
             JOptionPane.showMessageDialog(
                     this,
-                    "Kategori berhasil ditambahkan: "
-                            + kategori.getNamaKategori());
+                    "Kategori berhasil ditambahkan.");
 
         } catch (IllegalArgumentException ex) {
             tampilkanError(ex.getMessage());
@@ -151,9 +149,7 @@ public class DialogKategori extends JDialog {
         }
 
         try {
-            KategoriMenu kategoriBaru = new KategoriMenu(id, txtNama.getText());
-
-            kategoriRepo.perbarui(kategoriBaru);
+            service.ubahKategori(id, txtNama.getText());
 
             muatData();
             bersihkanForm();
@@ -175,17 +171,6 @@ public class DialogKategori extends JDialog {
             return;
         }
 
-        boolean sedangDigunakan = menuRepo.semuaMenu()
-                .stream()
-                .anyMatch(menu -> menu.getKategori() != null
-                        && menu.getKategori().getIdKategori() == id);
-
-        if (sedangDigunakan) {
-            tampilkanError(
-                    "Kategori tidak dapat dihapus karena masih digunakan oleh menu.");
-            return;
-        }
-
         int pilihan = JOptionPane.showConfirmDialog(
                 this,
                 "Apakah kamu yakin ingin menghapus kategori ini?",
@@ -197,7 +182,7 @@ public class DialogKategori extends JDialog {
         }
 
         try {
-            kategoriRepo.hapus(id);
+            service.hapusKategori(id);
 
             muatData();
             bersihkanForm();
@@ -227,7 +212,7 @@ public class DialogKategori extends JDialog {
     private void muatData() {
         modelTabel.setRowCount(0);
 
-        for (KategoriMenu kategori : kategoriRepo.semuaKategori()) {
+        for (KategoriMenu kategori : service.semuaKategori()) {
             modelTabel.addRow(new Object[] {
                     kategori.getIdKategori(),
                     kategori.getNamaKategori()
