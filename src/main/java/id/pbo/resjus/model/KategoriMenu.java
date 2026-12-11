@@ -1,18 +1,18 @@
 package id.pbo.resjus.model;
 
 public class KategoriMenu {
-    private int idKategori;
+
+    private final int idKategori;
     private String namaKategori;
 
-    public KategoriMenu (int id, String nama) {
-
-        // Validasi nama kategori makanan atau minuman
-        if (nama == null || nama.isBlank()) {
-            throw new IllegalArgumentException("Nama kategori tidak boleh kosong");
+    public KategoriMenu(int id, String nama) {
+        if (id <= 0) {
+            throw new IllegalArgumentException(
+                    "ID kategori harus lebih besar dari 0");
         }
 
         this.idKategori = id;
-        this.namaKategori = nama;
+        setNamaKategori(nama);
     }
 
     public int getIdKategori() {
@@ -24,12 +24,16 @@ public class KategoriMenu {
     }
 
     public void setNamaKategori(String namaKategori) {
-        //
+        if (namaKategori == null || namaKategori.isBlank()) {
+            throw new IllegalArgumentException(
+                    "Nama kategori tidak boleh kosong");
+        }
+
+        this.namaKategori = namaKategori.trim();
     }
 
     @Override
     public String toString() {
-        // TODO Auto-generated method stub
-        return super.toString();
+        return namaKategori;
     }
 }
