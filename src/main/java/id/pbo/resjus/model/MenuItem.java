@@ -3,57 +3,82 @@ package id.pbo.resjus.model;
 import java.math.BigDecimal;
 
 public class MenuItem {
-    private int idMenu;
-    private String kodeMenu;
+    private final int idMenu;
+    private final String kodeMenu;
     private String nama;
     private KategoriMenu kategori;
     private BigDecimal harga;
     private int stok;
     private boolean tersedia;
 
-    public MenuItem(int idMenu, String kodeMenu, String nama, KategoriMenu kategori, BigDecimal harga, int stok,
-            boolean tersedia) {
+    public MenuItem(
+            int idMenu,
+            String kodeMenu,
+            String nama,
+            KategoriMenu kategori,
+            BigDecimal harga,
+            int stok,
+            boolean tersedia
+    ) {
+        if (idMenu <= 0) {
+            throw new IllegalArgumentException("ID menu harus lebih besar dari 0");
+        }
 
         if (kodeMenu == null || kodeMenu.isBlank()) {
             throw new IllegalArgumentException("Kode menu tidak boleh kosong");
         }
 
+        validasi(nama, kategori, harga, stok);
+
         this.idMenu = idMenu;
-        this.kodeMenu = kodeMenu;
-        this.nama = nama;
+        this.kodeMenu = kodeMenu.trim();
+        this.nama = nama.trim();
         this.kategori = kategori;
         this.harga = harga;
         this.stok = stok;
-        this.tersedia = false;
+        this.tersedia = tersedia;
     }
 
-    private void validasi(String nama, KategoriMenu kategori,
-            BigDecimal harga, int stok) {
+    private void validasi(
+            String nama,
+            KategoriMenu kategori,
+            BigDecimal harga,
+            int stok
+    ) {
         if (nama == null || nama.isBlank()) {
             throw new IllegalArgumentException("Nama menu tidak boleh kosong");
         }
+
         if (kategori == null) {
             throw new IllegalArgumentException("Kategori harus dipilih");
         }
+
         if (harga == null || harga.compareTo(BigDecimal.ZERO) <= 0) {
             throw new IllegalArgumentException("Harga harus lebih besar dari 0");
         }
+
         if (stok < 0) {
             throw new IllegalArgumentException("Stok tidak boleh negatif");
         }
     }
 
-    public void ubahData(String nama, KategoriMenu kategori, BigDecimal harga, int stok) {
+    public void ubahData(
+            String nama,
+            KategoriMenu kategori,
+            BigDecimal harga,
+            int stok
+    ) {
         validasi(nama, kategori, harga, stok);
-        this.nama = nama.trim(); // Dilakukan validasi dahulu
-        this.kategori = kategori; // Kemudian baru diubah
+
+        this.nama = nama.trim();
+        this.kategori = kategori;
         this.harga = harga;
         this.stok = stok;
     }
 
     public void tambahStok(int jumlah) {
         if (jumlah <= 0) {
-            throw new IllegalArgumentException("Jumolah harus lebih besar dari 0");
+            throw new IllegalArgumentException("Jumlah harus lebih besar dari 0");
         }
 
         stok += jumlah;
@@ -61,7 +86,7 @@ public class MenuItem {
 
     public void kurangiStok(int jumlah) {
         if (!stokCukup(jumlah)) {
-            throw new IllegalArgumentException("Stok tidak cukup");
+            throw new IllegalArgumentException("Stok tidak mencukupi");
         }
 
         stok -= jumlah;
@@ -102,5 +127,4 @@ public class MenuItem {
     public void setTersedia(boolean tersedia) {
         this.tersedia = tersedia;
     }
-
 }
