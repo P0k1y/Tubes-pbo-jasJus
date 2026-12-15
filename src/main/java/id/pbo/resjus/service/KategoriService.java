@@ -1,4 +1,3 @@
-
 package id.pbo.resjus.service;
 
 import java.util.List;
@@ -17,32 +16,19 @@ public class KategoriService {
     public KategoriService(
             KategoriRepository kategoriRepository,
             MenuRepository menuRepository) {
-        this.kategoriRepository = Objects.requireNonNull(
-                kategoriRepository,
-                "Repository kategori tidak boleh null");
 
-        this.menuRepository = Objects.requireNonNull(
-                menuRepository,
-                "Repository menu tidak boleh null");
+        this.kategoriRepository = Objects.requireNonNull(kategoriRepository);
+        this.menuRepository = Objects.requireNonNull(menuRepository);
     }
 
-    /**
-     * Mengambil seluruh kategori.
-     */
     public List<KategoriMenu> semuaKategori() {
         return kategoriRepository.semuaKategori();
     }
 
-    /**
-     * Mencari kategori berdasarkan ID.
-     */
     public KategoriMenu cariId(int id) {
         return kategoriRepository.cariId(id);
     }
 
-    /**
-     * Menambahkan kategori baru.
-     */
     public KategoriMenu tambahKategori(String nama) {
         validasiNama(nama);
 
@@ -54,13 +40,9 @@ public class KategoriService {
         return kategoriRepository.simpan(nama.trim());
     }
 
-    /**
-     * Mengubah nama kategori.
-     */
     public KategoriMenu ubahKategori(int id, String nama) {
         if (id <= 0) {
-            throw new IllegalArgumentException(
-                    "ID kategori harus lebih besar dari 0");
+            throw new IllegalArgumentException("ID kategori tidak valid");
         }
 
         validasiNama(nama);
@@ -68,14 +50,12 @@ public class KategoriService {
         KategoriMenu kategoriLama = kategoriRepository.cariId(id);
 
         if (kategoriLama == null) {
-            throw new IllegalArgumentException(
-                    "Kategori tidak ditemukan");
+            throw new IllegalArgumentException("Kategori tidak ditemukan");
         }
 
         KategoriMenu duplikat = kategoriRepository.cariNama(nama.trim());
 
-        if (duplikat != null
-                && duplikat.getIdKategori() != id) {
+        if (duplikat != null && duplikat.getIdKategori() != id) {
             throw new IllegalArgumentException(
                     "Nama kategori sudah digunakan");
         }
@@ -87,31 +67,26 @@ public class KategoriService {
         return kategoriRepository.cariId(id);
     }
 
-    /**
-     * Menghapus kategori jika tidak digunakan oleh menu.
-     */
     public void hapusKategori(int id) {
         if (id <= 0) {
-            throw new IllegalArgumentException(
-                    "ID kategori harus lebih besar dari 0");
+            throw new IllegalArgumentException("ID kategori tidak valid");
         }
 
         KategoriMenu kategori = kategoriRepository.cariId(id);
 
         if (kategori == null) {
-            throw new IllegalArgumentException(
-                    "Kategori tidak ditemukan");
+            throw new IllegalArgumentException("Kategori tidak ditemukan");
         }
 
-        boolean sedangDigunakan = menuRepository.semuaMenu()
-                .stream()
-                .map(MenuItem::getKategori)
-                .filter(Objects::nonNull)
-                .anyMatch(menuKategori -> menuKategori.getIdKategori() == id);
+        List<MenuItem> daftarMenu = menuRepository.semuaMenu();
 
-        if (sedangDigunakan) {
-            throw new IllegalArgumentException(
-                    "Kategori tidak dapat dihapus karena masih digunakan oleh menu");
+        for (MenuItem menu : daftarMenu) {
+            if (menu.getKategori() != null
+                    && menu.getKategori().getIdKategori() == id) {
+
+                throw new IllegalArgumentException(
+                        "Kategori tidak dapat dihapus karena masih digunakan oleh menu");
+            }
         }
 
         kategoriRepository.hapus(id);

@@ -16,7 +16,7 @@ public class TesPanel {
 
     public static void main(String[] args) {
 
-        // Repository kategori digunakan bersama oleh seluruh aplikasi.
+        // Repository kategori digunakan bersama.
         KategoriRepository kategoriRepo = new KategoriRepositoryMemori();
 
         // Tambahkan kategori awal.
@@ -27,7 +27,7 @@ public class TesPanel {
         // Repository menu.
         MenuRepository menuRepo = new MenuRepositoryMemori();
 
-        // Data menu percobaan.
+        // Tambahkan data menu percobaan.
         menuRepo.simpan(new MenuItem(
                 1,
                 "M001",
@@ -52,8 +52,10 @@ public class TesPanel {
 
             frame.add(new PanelMenu(menuRepo, kategoriRepo));
 
-            frame.setSize(900, 600);
             frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
+            frame.setMinimumSize(new java.awt.Dimension(700, 500));
+            frame.pack();
+            frame.setSize(900, 600);
             frame.setLocationRelativeTo(null);
             frame.setVisible(true);
         });

@@ -54,11 +54,10 @@ public class KategoriRepositoryMemori implements KategoriRepository {
                     "Nama kategori sudah digunakan");
         }
 
-        KategoriMenu kategori = new KategoriMenu(
-                idBerikutnya++,
-                nama);
+        KategoriMenu kategori = new KategoriMenu(idBerikutnya, nama);
 
         daftar.add(kategori);
+        idBerikutnya++;
 
         return kategori;
     }
@@ -70,16 +69,14 @@ public class KategoriRepositoryMemori implements KategoriRepository {
                     "Kategori tidak boleh null");
         }
 
-        KategoriMenu kategoriLama = cariId(
-                kategori.getIdKategori());
+        KategoriMenu kategoriLama = cariId(kategori.getIdKategori());
 
         if (kategoriLama == null) {
             throw new IllegalArgumentException(
                     "Kategori tidak ditemukan");
         }
 
-        KategoriMenu duplikat = cariNama(
-                kategori.getNamaKategori());
+        KategoriMenu duplikat = cariNama(kategori.getNamaKategori());
 
         if (duplikat != null
                 && duplikat.getIdKategori() != kategori.getIdKategori()) {
