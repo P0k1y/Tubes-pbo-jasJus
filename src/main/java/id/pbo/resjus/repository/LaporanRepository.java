@@ -9,7 +9,7 @@ import id.pbo.resjus.model.MenuTerlaris;
 
 public interface LaporanRepository {
 
-    List<LaporanRepository> cariTransaksi(
+    List<LaporanTransaksi> cariTransaksi(
             LocalDate tanggalAwal,
             LocalDate tanggalAkhir);
 

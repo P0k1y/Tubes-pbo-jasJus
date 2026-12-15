@@ -20,7 +20,7 @@ public class LaporanService {
                 "Repository laporan tidak boleh kosong.");
     }
 
-    public List<LaporanRepository> semuaTransaksi(
+    public List<LaporanTransaksi> semuaTransaksi(
             LocalDate tanggalAwal,
             LocalDate tanggalAkhir) {
 
