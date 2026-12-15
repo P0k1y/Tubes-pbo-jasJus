@@ -63,7 +63,7 @@ public class StrukFormatter {
                     .append(" x ")
                     .append(rupiah(item.getHargaSatuan()))
                     .append(" = ")
-                    .append(rupiah(item.hitungSubtotal()))
+                    .append(rupiah(item.subtotal()))
                     .append("\n");
 
             if (item.getCatatan() != null
@@ -177,7 +177,7 @@ public class StrukFormatter {
             return catatan;
         }
 
-        public BigDecimal hitungSubtotal() {
+        public BigDecimal subtotal() {
             return hargaSatuan.multiply(
                     BigDecimal.valueOf(jumlah));
         }

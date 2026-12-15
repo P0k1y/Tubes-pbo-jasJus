@@ -177,43 +177,6 @@ public class PanelMenu extends JPanel {
         });
     }
 
-    private MenuItem ambilMenuDariForm(int id) {
-        String kode = txtKode.getText().trim();
-        String nama = txtNama.getText().trim();
-        String hargaText = txtHarga.getText().trim();
-        String stokText = txtStok.getText().trim();
-
-        if (kode.isEmpty() || nama.isEmpty()
-                || hargaText.isEmpty() || stokText.isEmpty()) {
-            throw new IllegalArgumentException(
-                    "Semua kolom wajib diisi");
-        }
-
-        BigDecimal harga = new BigDecimal(
-                hargaText.replace(",", "."));
-
-        int stok = Integer.parseInt(stokText);
-
-        KategoriMenu kategori = (KategoriMenu) cmbKategori.getSelectedItem();
-
-        return new MenuItem(
-                id,
-                kode,
-                nama,
-                kategori,
-                harga,
-                stok,
-                chkTersedia.isSelected());
-    }
-
-    private int buatIdBaru() {
-        return repo.semuaMenu()
-                .stream()
-                .mapToInt(MenuItem::getIdMenu)
-                .max()
-                .orElse(0) + 1;
-    }
-
     private void onTambah() {
         try {
             KategoriMenu kategori = (KategoriMenu) cmbKategori.getSelectedItem();
@@ -451,7 +414,8 @@ public class PanelMenu extends JPanel {
 
         Object pilihan = cmbKategori.getSelectedItem();
 
-        if (pilihan instanceof KategoriMenu kategori) {
+        if (pilihan instanceof KategoriMenu) {
+            KategoriMenu kategori = (KategoriMenu) pilihan;
             idTerpilih = kategori.getIdKategori();
         }
 

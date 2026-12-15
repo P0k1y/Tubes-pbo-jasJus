@@ -17,6 +17,7 @@ public class MenuService {
     public MenuService(
             MenuRepository menuRepository,
             KategoriRepository kategoriRepository) {
+
         this.menuRepository = Objects.requireNonNull(menuRepository);
         this.kategoriRepository = Objects.requireNonNull(kategoriRepository);
     }
@@ -40,20 +41,23 @@ public class MenuService {
             BigDecimal harga,
             int stok,
             boolean tersedia) {
+
         validasiKode(kode);
 
         if (menuRepository.cariKode(kode) != null) {
-            throw new IllegalArgumentException(
-                    "Kode menu sudah digunakan");
+            throw new IllegalArgumentException("Kode menu sudah digunakan");
         }
 
         KategoriMenu kategori = ambilKategori(idKategori);
 
-        int idBaru = menuRepository.semuaMenu()
-                .stream()
-                .mapToInt(MenuItem::getIdMenu)
-                .max()
-                .orElse(0) + 1;
+        int idBaru = 1;
+        List<MenuItem> daftarMenu = menuRepository.semuaMenu();
+
+        for (MenuItem menu : daftarMenu) {
+            if (menu.getIdMenu() >= idBaru) {
+                idBaru = menu.getIdMenu() + 1;
+            }
+        }
 
         MenuItem menu = new MenuItem(
                 idBaru,
@@ -76,13 +80,13 @@ public class MenuService {
             BigDecimal harga,
             int stok,
             boolean tersedia) {
+
         validasiKode(kode);
 
         MenuItem menuLama = menuRepository.cariKode(kode);
 
         if (menuLama == null) {
-            throw new IllegalArgumentException(
-                    "Menu tidak ditemukan");
+            throw new IllegalArgumentException("Menu tidak ditemukan");
         }
 
         KategoriMenu kategori = ambilKategori(idKategori);
@@ -105,8 +109,7 @@ public class MenuService {
         validasiKode(kode);
 
         if (menuRepository.cariKode(kode) == null) {
-            throw new IllegalArgumentException(
-                    "Menu tidak ditemukan");
+            throw new IllegalArgumentException("Menu tidak ditemukan");
         }
 
         menuRepository.hapus(kode);
@@ -116,8 +119,7 @@ public class MenuService {
         KategoriMenu kategori = kategoriRepository.cariId(idKategori);
 
         if (kategori == null) {
-            throw new IllegalArgumentException(
-                    "Kategori tidak ditemukan");
+            throw new IllegalArgumentException("Kategori tidak ditemukan");
         }
 
         return kategori;

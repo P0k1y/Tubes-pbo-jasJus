@@ -1,3 +1,4 @@
+
 package id.pbo.resjus.model;
 
 public class KategoriMenu {
@@ -7,8 +8,7 @@ public class KategoriMenu {
 
     public KategoriMenu(int id, String nama) {
         if (id <= 0) {
-            throw new IllegalArgumentException(
-                    "ID kategori harus lebih besar dari 0");
+            throw new IllegalArgumentException("ID kategori tidak valid");
         }
 
         this.idKategori = id;
@@ -25,8 +25,7 @@ public class KategoriMenu {
 
     public void setNamaKategori(String namaKategori) {
         if (namaKategori == null || namaKategori.isBlank()) {
-            throw new IllegalArgumentException(
-                    "Nama kategori tidak boleh kosong");
+            throw new IllegalArgumentException("Nama kategori tidak boleh kosong");
         }
 
         this.namaKategori = namaKategori.trim();
