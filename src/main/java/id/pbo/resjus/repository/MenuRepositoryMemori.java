@@ -10,12 +10,13 @@ public class MenuRepositoryMemori implements MenuRepository {
 
     @Override
     public List<MenuItem> semuaMenu() {
-        return new ArrayList<>(daftar);   // salinan, agar daftar asli tidak bisa diubah dari luar
+        return new ArrayList<>(daftar); // salinan, agar daftar asli tidak bisa diubah dari luar
     }
 
     @Override
     public MenuItem cariKode(String kode) {
-        if (kode == null) return null;
+        if (kode == null)
+            return null;
         for (MenuItem m : daftar) {
             if (m.getKodeMenu().equalsIgnoreCase(kode.trim())) {
                 return m;
@@ -57,6 +58,12 @@ public class MenuRepositoryMemori implements MenuRepository {
             }
         }
         throw new IllegalArgumentException("Menu tidak ditemukan");
+    }
+
+    @Override
+    public boolean digunakanDalamPesanan(int idMenu) {
+        // Repository memori belum mengelola data pesanan.
+        return false;
     }
 
     @Override

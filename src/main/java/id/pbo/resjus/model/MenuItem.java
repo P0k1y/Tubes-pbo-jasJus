@@ -18,8 +18,7 @@ public class MenuItem {
             KategoriMenu kategori,
             BigDecimal harga,
             int stok,
-            boolean tersedia
-    ) {
+            boolean tersedia) {
         if (idMenu <= 0) {
             throw new IllegalArgumentException("ID menu harus lebih besar dari 0");
         }
@@ -43,8 +42,7 @@ public class MenuItem {
             String nama,
             KategoriMenu kategori,
             BigDecimal harga,
-            int stok
-    ) {
+            int stok) {
         if (nama == null || nama.isBlank()) {
             throw new IllegalArgumentException("Nama menu tidak boleh kosong");
         }
@@ -66,8 +64,7 @@ public class MenuItem {
             String nama,
             KategoriMenu kategori,
             BigDecimal harga,
-            int stok
-    ) {
+            int stok) {
         validasi(nama, kategori, harga, stok);
 
         this.nama = nama.trim();
@@ -78,10 +75,16 @@ public class MenuItem {
 
     public void tambahStok(int jumlah) {
         if (jumlah <= 0) {
-            throw new IllegalArgumentException("Jumlah harus lebih besar dari 0");
+            throw new IllegalArgumentException(
+                    "Jumlah harus lebih besar dari 0");
         }
 
-        stok += jumlah;
+        try {
+            stok = Math.addExact(stok, jumlah);
+        } catch (ArithmeticException ex) {
+            throw new IllegalArgumentException(
+                    "Jumlah stok melebihi batas maksimum");
+        }
     }
 
     public void kurangiStok(int jumlah) {

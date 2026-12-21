@@ -15,5 +15,7 @@ public interface MenuRepository {
 
     void perbarui(MenuItem menu);
 
+    boolean digunakanDalamPesanan(int idMenu);
+
     void hapus(String kode);
 }
