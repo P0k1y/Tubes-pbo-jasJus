@@ -21,7 +21,9 @@ public class StrukFormatter {
      * Mengubah data transaksi menjadi teks struk.
      */
     public String format(Data data) {
-        Objects.requireNonNull(data, "Data struk tidak boleh null");
+        Objects.requireNonNull(
+                data,
+                "Data struk tidak boleh null");
 
         StringBuilder hasil = new StringBuilder();
 
@@ -30,22 +32,27 @@ public class StrukFormatter {
         hasil.append(GARIS).append("\n");
 
         hasil.append("No. Antrean : ")
-                .append(data.getNomorAntrean()).append("\n");
+                .append(data.getNomorAntrean())
+                .append("\n");
 
         hasil.append("Tanggal     : ")
                 .append(data.getWaktuPesan().format(FORMAT_TANGGAL))
                 .append("\n");
 
         hasil.append("Kasir       : ")
-                .append(data.getKasir().getNama()).append("\n");
+                .append(data.getKasir().getNama())
+                .append("\n");
 
         hasil.append("Tipe Pesanan: ")
-                .append(data.getTipePesanan()).append("\n");
+                .append(data.getTipePesanan())
+                .append("\n");
 
         if (data.getNomorMeja() != null
                 && !data.getNomorMeja().isBlank()) {
+
             hasil.append("Nomor Meja  : ")
-                    .append(data.getNomorMeja()).append("\n");
+                    .append(data.getNomorMeja())
+                    .append("\n");
         }
 
         hasil.append(GARIS).append("\n");
@@ -53,6 +60,7 @@ public class StrukFormatter {
         hasil.append(GARIS).append("\n");
 
         for (Item item : data.getItems()) {
+
             hasil.append(item.getNamaMenu())
                     .append(" (")
                     .append(item.getKodeMenu())
@@ -68,6 +76,7 @@ public class StrukFormatter {
 
             if (item.getCatatan() != null
                     && !item.getCatatan().isBlank()) {
+
                 hasil.append("  Catatan: ")
                         .append(item.getCatatan())
                         .append("\n");
@@ -76,26 +85,62 @@ public class StrukFormatter {
 
         hasil.append(GARIS).append("\n");
 
-        hasil.append("Subtotal    : ")
-                .append(rupiah(data.getSubtotal())).append("\n");
+        hasil.append("Subtotal       : ")
+                .append(rupiah(data.getSubtotal()))
+                .append("\n");
 
-        hasil.append("Diskon      : ")
-                .append(rupiah(data.getDiskon())).append("\n");
+        hasil.append("Diskon         : ")
+                .append(rupiah(data.getDiskon()))
+                .append("\n");
 
-        hasil.append("TOTAL       : ")
-                .append(rupiah(data.getTotal())).append("\n");
+        hasil.append("Pajak          : ")
+                .append(rupiah(data.getPajak()))
+                .append("\n");
+
+        hasil.append("Service Charge : ")
+                .append(rupiah(data.getServiceCharge()))
+                .append("\n");
+
+        hasil.append("TOTAL          : ")
+                .append(rupiah(data.getTotal()))
+                .append("\n");
 
         hasil.append(GARIS).append("\n");
 
-        hasil.append("Metode Bayar: ")
-                .append(data.getMetodePembayaran()).append("\n");
+        hasil.append("Metode Bayar   : ")
+                .append(data.getMetodePembayaran())
+                .append("\n");
+
+        if (data.getStatusPembayaran() != null) {
+
+            hasil.append("Status Bayar   : ")
+                    .append(data.getStatusPembayaran())
+                    .append("\n");
+        }
+
+        if (data.getWaktuBayar() != null) {
+
+            hasil.append("Waktu Bayar    : ")
+                    .append(data.getWaktuBayar().format(FORMAT_TANGGAL))
+                    .append("\n");
+        }
+
+        if (data.getKodeReferensi() != null) {
+
+            hasil.append("Kode Referensi : ")
+                    .append(data.getKodeReferensi())
+                    .append("\n");
+        }
 
         if (data.getUangDiterima() != null) {
-            hasil.append("Uang Diterima: ")
-                    .append(rupiah(data.getUangDiterima())).append("\n");
 
-            hasil.append("Kembalian    : ")
-                    .append(rupiah(data.getKembalian())).append("\n");
+            hasil.append("Uang Diterima  : ")
+                    .append(rupiah(data.getUangDiterima()))
+                    .append("\n");
+
+            hasil.append("Kembalian      : ")
+                    .append(rupiah(data.getKembalian()))
+                    .append("\n");
         }
 
         hasil.append(GARIS).append("\n");
@@ -105,7 +150,11 @@ public class StrukFormatter {
         return hasil.toString();
     }
 
+    /**
+     * Mengubah nominal menjadi format Rupiah.
+     */
     private String rupiah(BigDecimal nilai) {
+
         NumberFormat format = NumberFormat.getCurrencyInstance(
                 Locale.forLanguageTag("id-ID"));
 
@@ -129,6 +178,7 @@ public class StrukFormatter {
                 int jumlah,
                 BigDecimal hargaSatuan,
                 String catatan) {
+
             if (kodeMenu == null || kodeMenu.isBlank()) {
                 throw new IllegalArgumentException(
                         "Kode menu tidak boleh kosong");
@@ -146,6 +196,7 @@ public class StrukFormatter {
 
             if (hargaSatuan == null
                     || hargaSatuan.compareTo(BigDecimal.ZERO) <= 0) {
+
                 throw new IllegalArgumentException(
                         "Harga satuan harus lebih besar dari 0");
             }
@@ -194,13 +245,26 @@ public class StrukFormatter {
         private final String tipePesanan;
         private final String nomorMeja;
         private final List<Item> items;
+
         private final BigDecimal subtotal;
         private final BigDecimal diskon;
+        private final BigDecimal pajak;
+        private final BigDecimal serviceCharge;
         private final BigDecimal total;
+
         private final String metodePembayaran;
         private final BigDecimal uangDiterima;
         private final BigDecimal kembalian;
 
+        private final String kodeReferensi;
+        private final LocalDateTime waktuBayar;
+        private final String statusPembayaran;
+
+        /**
+         * Constructor lama.
+         * Dipertahankan agar kode dan pengujian sebelumnya
+         * tetap kompatibel.
+         */
         public Data(
                 String nomorAntrean,
                 LocalDateTime waktuPesan,
@@ -214,6 +278,49 @@ public class StrukFormatter {
                 String metodePembayaran,
                 BigDecimal uangDiterima,
                 BigDecimal kembalian) {
+
+            this(
+                    nomorAntrean,
+                    waktuPesan,
+                    kasir,
+                    tipePesanan,
+                    nomorMeja,
+                    items,
+                    subtotal,
+                    diskon,
+                    BigDecimal.ZERO,
+                    BigDecimal.ZERO,
+                    total,
+                    metodePembayaran,
+                    uangDiterima,
+                    kembalian,
+                    null,
+                    null,
+                    null);
+        }
+
+        /**
+         * Constructor baru dengan informasi pembayaran lengkap.
+         */
+        public Data(
+                String nomorAntrean,
+                LocalDateTime waktuPesan,
+                Kasir kasir,
+                String tipePesanan,
+                String nomorMeja,
+                List<Item> items,
+                BigDecimal subtotal,
+                BigDecimal diskon,
+                BigDecimal pajak,
+                BigDecimal serviceCharge,
+                BigDecimal total,
+                String metodePembayaran,
+                BigDecimal uangDiterima,
+                BigDecimal kembalian,
+                String kodeReferensi,
+                LocalDateTime waktuBayar,
+                String statusPembayaran) {
+
             if (nomorAntrean == null || nomorAntrean.isBlank()) {
                 throw new IllegalArgumentException(
                         "Nomor antrean tidak boleh kosong");
@@ -239,6 +346,7 @@ public class StrukFormatter {
 
             if (metodePembayaran == null
                     || metodePembayaran.isBlank()) {
+
                 throw new IllegalArgumentException(
                         "Metode pembayaran tidak boleh kosong");
             }
@@ -254,9 +362,12 @@ public class StrukFormatter {
 
             validasiNominal(subtotal, "Subtotal");
             validasiNominal(diskon, "Diskon");
+            validasiNominal(pajak, "Pajak");
+            validasiNominal(serviceCharge, "Service charge");
             validasiNominal(total, "Total");
 
             if (uangDiterima != null) {
+
                 validasiNominal(uangDiterima, "Uang diterima");
 
                 if (kembalian == null) {
@@ -267,6 +378,7 @@ public class StrukFormatter {
                 validasiNominal(kembalian, "Kembalian");
 
             } else if (kembalian != null) {
+
                 throw new IllegalArgumentException(
                         "Uang diterima harus diisi jika kembalian tersedia");
             }
@@ -275,21 +387,43 @@ public class StrukFormatter {
             this.waktuPesan = waktuPesan;
             this.kasir = kasir;
             this.tipePesanan = tipePesanan.trim();
-            this.nomorMeja = nomorMeja == null ? null : nomorMeja.trim();
+
+            this.nomorMeja = nomorMeja == null
+                    ? null
+                    : nomorMeja.trim();
+
             this.items = List.copyOf(items);
+
             this.subtotal = subtotal;
             this.diskon = diskon;
+            this.pajak = pajak;
+            this.serviceCharge = serviceCharge;
             this.total = total;
+
             this.metodePembayaran = metodePembayaran.trim();
             this.uangDiterima = uangDiterima;
             this.kembalian = kembalian;
+
+            this.kodeReferensi = kodeReferensi == null
+                    || kodeReferensi.isBlank()
+                            ? null
+                            : kodeReferensi.trim();
+
+            this.waktuBayar = waktuBayar;
+
+            this.statusPembayaran = statusPembayaran == null
+                    || statusPembayaran.isBlank()
+                            ? null
+                            : statusPembayaran.trim();
         }
 
         private static void validasiNominal(
                 BigDecimal nominal,
                 String nama) {
+
             if (nominal == null
                     || nominal.compareTo(BigDecimal.ZERO) < 0) {
+
                 throw new IllegalArgumentException(
                         nama + " tidak boleh negatif atau kosong");
             }
@@ -327,6 +461,14 @@ public class StrukFormatter {
             return diskon;
         }
 
+        public BigDecimal getPajak() {
+            return pajak;
+        }
+
+        public BigDecimal getServiceCharge() {
+            return serviceCharge;
+        }
+
         public BigDecimal getTotal() {
             return total;
         }
@@ -341,6 +483,18 @@ public class StrukFormatter {
 
         public BigDecimal getKembalian() {
             return kembalian;
+        }
+
+        public String getKodeReferensi() {
+            return kodeReferensi;
+        }
+
+        public LocalDateTime getWaktuBayar() {
+            return waktuBayar;
+        }
+
+        public String getStatusPembayaran() {
+            return statusPembayaran;
         }
     }
 }

@@ -159,4 +159,74 @@ class StrukFormatterTest {
                         null,
                         null));
     }
+
+    @Test
+    void formatMemuatInformasiPembayaranLengkap() {
+        LocalDateTime waktuBayar = LocalDateTime.of(2026, 12, 14, 14, 45);
+
+        StrukFormatter.Data data = new StrukFormatter.Data(
+                "009",
+                LocalDateTime.of(2026, 12, 14, 14, 30),
+                new Kasir("K001", "Budi"),
+                "TAKEAWAY",
+                null,
+                List.of(
+                        new StrukFormatter.Item(
+                                "M001",
+                                "Nasi Goreng",
+                                1,
+                                new BigDecimal("10000"),
+                                null)),
+                new BigDecimal("10000"),
+                BigDecimal.ZERO,
+                new BigDecimal("1100"),
+                new BigDecimal("500"),
+                new BigDecimal("11600"),
+                "QRIS",
+                null,
+                null,
+                "REF-001",
+                waktuBayar,
+                "LUNAS");
+
+        String hasil = formatter.format(data);
+
+        assertTrue(hasil.contains("Pajak"));
+        assertTrue(hasil.contains("Service Charge"));
+        assertTrue(hasil.contains("11.600"));
+        assertTrue(hasil.contains("QRIS"));
+        assertTrue(hasil.contains("LUNAS"));
+        assertTrue(hasil.contains("REF-001"));
+        assertTrue(hasil.contains("Waktu Bayar"));
+    }
+
+    @Test
+    void dataStrukMenolakPajakNegatif() {
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> new StrukFormatter.Data(
+                        "009",
+                        LocalDateTime.of(2026, 12, 14, 14, 30),
+                        new Kasir("K001", "Budi"),
+                        "TAKEAWAY",
+                        null,
+                        List.of(
+                                new StrukFormatter.Item(
+                                        "M001",
+                                        "Nasi Goreng",
+                                        1,
+                                        new BigDecimal("10000"),
+                                        null)),
+                        new BigDecimal("10000"),
+                        BigDecimal.ZERO,
+                        new BigDecimal("-1000"),
+                        BigDecimal.ZERO,
+                        new BigDecimal("9000"),
+                        "QRIS",
+                        null,
+                        null,
+                        null,
+                        null,
+                        "LUNAS"));
+    }
 }
