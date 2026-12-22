@@ -10,12 +10,6 @@ public class KoneksiDatabase implements SumberKoneksi {
 
     @Override
     public Connection buka() throws SQLException {
-        try {
-            return DbConnection.getConnection();
-        } catch (SQLException e) {
-            throw e;
-        } catch (Exception e) {
-            throw new SQLException("Gagal membuka koneksi database: " + e.getMessage(), e);
-        }
+        return DbConnection.getConnection();
     }
 }
