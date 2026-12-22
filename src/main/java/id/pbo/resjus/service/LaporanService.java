@@ -1,4 +1,3 @@
-
 package id.pbo.resjus.service;
 
 import java.math.BigDecimal;
@@ -20,9 +19,9 @@ public class LaporanService {
                 "Repository laporan tidak boleh kosong.");
     }
 
-    public List<LaporanRepository> semuaTransaksi(
-            LocalDate tanggalAwal,
-            LocalDate tanggalAkhir) {
+    public List<LaporanTransaksi> semuaTransaksi(
+        LocalDate tanggalAwal,
+        LocalDate tanggalAkhir) {
 
         validasiTanggal(tanggalAwal, tanggalAkhir);
 

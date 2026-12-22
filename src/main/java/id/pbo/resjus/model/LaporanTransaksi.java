@@ -15,7 +15,7 @@ public class LaporanTransaksi {
             throw new IllegalArgumentException("Nomor pesanan wajib diisi.");
         }
 
-        if (nomorPesanan == null || nomorPesanan.trim().isEmpty()) {
+        if (tanggal == null) {
             throw new IllegalArgumentException("Tanggal transaksi wajib diisi.");
         }
 

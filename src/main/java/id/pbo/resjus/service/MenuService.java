@@ -42,7 +42,7 @@ public class MenuService {
             int stok,
             boolean tersedia) {
 
-        validasiKode(kode);
+        kode = validasiKode(kode);
 
         if (menuRepository.cariKode(kode) != null) {
             throw new IllegalArgumentException("Kode menu sudah digunakan");
@@ -81,12 +81,13 @@ public class MenuService {
             int stok,
             boolean tersedia) {
 
-        validasiKode(kode);
+        kode = validasiKode(kode);
 
         MenuItem menuLama = menuRepository.cariKode(kode);
 
         if (menuLama == null) {
-            throw new IllegalArgumentException("Menu tidak ditemukan");
+            throw new IllegalArgumentException(
+                    "Menu tidak ditemukan");
         }
 
         KategoriMenu kategori = ambilKategori(idKategori);
@@ -106,10 +107,18 @@ public class MenuService {
     }
 
     public void hapusMenu(String kode) {
-        validasiKode(kode);
+        kode = validasiKode(kode);
 
-        if (menuRepository.cariKode(kode) == null) {
-            throw new IllegalArgumentException("Menu tidak ditemukan");
+        MenuItem menu = menuRepository.cariKode(kode);
+
+        if (menu == null) {
+            throw new IllegalArgumentException(
+                    "Menu tidak ditemukan");
+        }
+
+        if (menuRepository.digunakanDalamPesanan(menu.getIdMenu())) {
+            throw new IllegalArgumentException(
+                    "Menu tidak dapat dihapus karena sudah digunakan dalam pesanan");
         }
 
         menuRepository.hapus(kode);
@@ -125,10 +134,12 @@ public class MenuService {
         return kategori;
     }
 
-    private void validasiKode(String kode) {
+    private String validasiKode(String kode) {
         if (kode == null || kode.isBlank()) {
             throw new IllegalArgumentException(
                     "Kode menu tidak boleh kosong");
         }
+
+        return kode.trim().toUpperCase();
     }
 }

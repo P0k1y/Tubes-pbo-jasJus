@@ -9,9 +9,9 @@ import id.pbo.resjus.model.MenuTerlaris;
 
 public interface LaporanRepository {
 
-    List<LaporanRepository> cariTransaksi(
-            LocalDate tanggalAwal,
-            LocalDate tanggalAkhir);
+    List<LaporanTransaksi> cariTransaksi(
+        LocalDate tanggalAwal,
+        LocalDate tanggalAkhir);
 
     BigDecimal hitungPendapatanLunas(
             LocalDate tanggalAwal,
