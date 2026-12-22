@@ -3,6 +3,7 @@ package id.pbo.resjus;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.Test;
 
@@ -52,5 +53,19 @@ class PenggunaTest {
         Kasir k = new Kasir("K001", "Budi");
         assertEquals("Budi", k.getNama());
         assertEquals("K001", k.getIdKasir());
+    }
+
+        @Test
+    void usernameNullDitolakDiKonstruktor() {
+        assertThrows(IllegalArgumentException.class,
+                () -> new Kasir(1, "Budi", null, "h", true));
+    }
+
+    @Test
+    void usernameKosongAtauSpasiSajaDitolakDiKonstruktor() {
+        assertThrows(IllegalArgumentException.class,
+                () -> new Admin(1, "A", "", "h", true));
+        assertThrows(IllegalArgumentException.class,
+                () -> new Koki(1, "O", "   ", "h", true));
     }
 }

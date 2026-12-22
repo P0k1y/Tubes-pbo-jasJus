@@ -16,6 +16,9 @@ public abstract class Pengguna {
             String username,
             String passwordHash,
             boolean aktif) {
+        if (username == null || username.isBlank()) {
+            throw new IllegalArgumentException("Username tidak boleh kosong");
+        }
         this.idPengguna = idPengguna;
         this.nama = nama;
         this.username = username;
