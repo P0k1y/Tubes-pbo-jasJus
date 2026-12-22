@@ -1,16 +1,18 @@
 package id.pbo.resjus;
 
-import javax.swing.JFrame;
 import javax.swing.JOptionPane;
 import javax.swing.SwingUtilities;
 
-import java.awt.Dimension;
-
+import id.pbo.resjus.gui.MainFrame;
+import id.pbo.resjus.gui.PanelLaporan;
 import id.pbo.resjus.gui.PanelMenu;
-import id.pbo.resjus.repository.MenuRepository;
-import id.pbo.resjus.repository.MenuRepositoryDatabase;
 import id.pbo.resjus.repository.KategoriRepository;
 import id.pbo.resjus.repository.KategoriRepositoryDatabase;
+import id.pbo.resjus.repository.LaporanRepository;
+import id.pbo.resjus.repository.LaporanRepositoryDatabase;
+import id.pbo.resjus.repository.MenuRepository;
+import id.pbo.resjus.repository.MenuRepositoryDatabase;
+import id.pbo.resjus.service.LaporanService;
 
 public class Main {
 
@@ -20,24 +22,39 @@ public class Main {
 
     private static void jalankanAplikasi() {
         try {
-            // Repository yang menggunakan database.
+            // Repository dan service disiapkan di entry point (dependency injection).
             MenuRepository menuRepository = new MenuRepositoryDatabase();
-
             KategoriRepository kategoriRepository = new KategoriRepositoryDatabase();
+            LaporanRepository laporanRepository = new LaporanRepositoryDatabase();
+            LaporanService laporanService = new LaporanService(laporanRepository);
 
-            // Membuat panel dengan repository database.
+            // Membuat panel yang sudah tersedia.
             PanelMenu panelMenu = new PanelMenu(
                     menuRepository,
                     kategoriRepository);
+            PanelLaporan panelLaporan = new PanelLaporan(laporanService);
 
-            // Membuat jendela aplikasi.
-            JFrame frame = new JFrame("ResJus - Data Master");
-
-            frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
-            frame.setContentPane(panelMenu);
-            frame.setMinimumSize(new Dimension(700, 500));
-            frame.setSize(900, 600);
-            frame.setLocationRelativeTo(null);
+            // Merangkai jendela utama dan ruang kerja.
+            MainFrame frame = new MainFrame("ResJus - POS Desktop");
+            frame.registerWorkspacePage(
+                    "menu",
+                    "Menu",
+                    "Ruang kerja / Menu",
+                    "DATA MASTER / POS DESKTOP",
+                    "Kelola menu",
+                    "Cari, tambah, ubah, dan hapus menu. Kelola kategori dari tempat yang sama.",
+                    "Validasi: harga > Rp0, stok >= 0, dan kode tidak boleh dipakai ulang.",
+                    panelMenu);
+            frame.registerWorkspacePage(
+                    "laporan",
+                    "Laporan",
+                    "Ruang kerja / Laporan",
+                    "LAPORAN / POS DESKTOP",
+                    "Laporan penjualan",
+                    "Lihat riwayat, pendapatan LUNAS, dan menu terlaris berdasarkan waktu bayar.",
+                    "Ringkasan hanya menghitung pembayaran berstatus LUNAS.",
+                    panelLaporan);
+            frame.showWorkspacePage("menu");
             frame.setVisible(true);
 
         } catch (RuntimeException ex) {
