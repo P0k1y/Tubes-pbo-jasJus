@@ -1,45 +1,104 @@
 package id.pbo.resjus.gui;
 
+import java.awt.BorderLayout;
+import java.awt.CardLayout;
+import java.awt.Dimension;
+import java.awt.GridBagConstraints;
+import java.awt.GridBagLayout;
+import java.awt.GridLayout;
+import java.awt.Insets;
+import java.math.BigDecimal;
+import java.text.NumberFormat;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Objects;
+
+import javax.swing.Box;
+import javax.swing.BoxLayout;
+import javax.swing.JLabel;
+import javax.swing.JPanel;
+import javax.swing.JScrollPane;
+import javax.swing.SwingUtilities;
+import javax.swing.Timer;
+import javax.swing.event.DocumentEvent;
+import javax.swing.event.DocumentListener;
+import javax.swing.table.DefaultTableModel;
+import javax.swing.table.TableColumnModel;
+
+import id.pbo.resjus.gui.component.ActionButton;
+import id.pbo.resjus.gui.component.AlertBanner;
+import id.pbo.resjus.gui.component.AppDialog;
+import id.pbo.resjus.gui.component.ContentStatePanel;
+import id.pbo.resjus.gui.component.RoundedPanel;
+import id.pbo.resjus.gui.component.StyledComboBox;
+import id.pbo.resjus.gui.component.StyledTable;
+import id.pbo.resjus.gui.component.StyledTextField;
+import id.pbo.resjus.gui.theme.ResJusTheme;
 import id.pbo.resjus.model.KategoriMenu;
 import id.pbo.resjus.model.MenuItem;
+import id.pbo.resjus.repository.KategoriRepository;
+import id.pbo.resjus.repository.KategoriRepositoryMemori;
 import id.pbo.resjus.repository.MenuRepository;
 import id.pbo.resjus.service.KategoriService;
 import id.pbo.resjus.service.MenuService;
 
-import javax.swing.*;
-import javax.swing.table.DefaultTableModel;
-import java.awt.*;
-import java.math.BigDecimal;
-import java.util.Objects;
-
-import id.pbo.resjus.repository.KategoriRepository;
-import id.pbo.resjus.repository.KategoriRepositoryMemori;
-
+/**
+ * Halaman Admin — Kelola Menu dengan tata letak dua kolom (Daftar Menu & Data Menu).
+ */
 public class PanelMenu extends JPanel {
-    private final MenuRepository repo;
 
+    private static final int COL_KODE = 0;
+    private static final int COL_NAMA = 1;
+    private static final int COL_KATEGORI = 2;
+    private static final int COL_HARGA = 3;
+    private static final int COL_STOK = 4;
+    private static final int COL_KETERSEDIAAN = 5;
+
+    private static final String CARD_TABLE = "TABLE";
+    private static final String CARD_STATE = "STATE";
+    private static final String OPSI_SEMUA_KATEGORI = "Semua kategori";
+    private static final String OPSI_TERSEDIA = "Tersedia";
+    private static final String OPSI_TIDAK_TERSEDIA = "Tidak tersedia";
+
+    private final MenuRepository repo;
     private final KategoriRepository kategoriRepo;
     private final KategoriService kategoriService;
     private final MenuService menuService;
-    private JButton btnKelolaKategori;
 
-    private JTable tabelMenu;
+    private final NumberFormat formatRupiah;
+    private final Timer filterDebounceTimer;
+
+    private JPanel mainMenuContainer;
+    private RoundedPanel menuListPanel;
+    private RoundedPanel menuFormPanel;
+
+    private StyledTextField txtCari;
+    private StyledComboBox<Object> cmbFilterKategori;
+    private ActionButton btnKelolaKategori;
+
     private DefaultTableModel modelTabel;
+    private StyledTable tabelMenu;
+    private CardLayout listCardLayout;
+    private JPanel listCardArea;
+    private ContentStatePanel statePanel;
+    private JLabel labelRingkasanMenu;
 
-    private JTextField txtKode;
-    private JTextField txtNama;
-    private JTextField txtHarga;
-    private JTextField txtStok;
-    private JTextField txtCari;
+    private AlertBanner formBanner;
+    private StyledTextField txtKode;
+    private StyledTextField txtNama;
+    private StyledComboBox<KategoriMenu> cmbKategori;
+    private StyledTextField txtHarga;
+    private StyledTextField txtStok;
+    private StyledComboBox<String> cmbKetersediaan;
 
-    private JComboBox<KategoriMenu> cmbKategori;
-    private JCheckBox chkTersedia;
+    private ActionButton btnTambah;
+    private ActionButton btnSimpan;
+    private ActionButton btnHapus;
+    private ActionButton btnReset;
 
-    private JButton btnCari;
-    private JButton btnTambah;
-    private JButton btnUbah;
-    private JButton btnHapus;
-    private JButton btnBersihkan;
+    private boolean sedangMemuatCombo;
+    private String kodeTerpilih;
 
     public PanelMenu(MenuRepository repo) {
         this(repo, buatKategoriDefault());
@@ -48,50 +107,137 @@ public class PanelMenu extends JPanel {
     public PanelMenu(
             MenuRepository repo,
             KategoriRepository kategoriRepo) {
-        this.repo = Objects.requireNonNull(repo);
-        this.kategoriRepo = Objects.requireNonNull(kategoriRepo);
+        this.repo = Objects.requireNonNull(repo, "Repository menu tidak boleh null.");
+        this.kategoriRepo = Objects.requireNonNull(kategoriRepo, "Repository kategori tidak boleh null.");
 
-        this.kategoriService = new KategoriService(
-                this.kategoriRepo,
-                this.repo);
-        this.menuService = new MenuService(
-                this.repo,
-                this.kategoriRepo);
+        this.kategoriService = new KategoriService(this.kategoriRepo, this.repo);
+        this.menuService = new MenuService(this.repo, this.kategoriRepo);
 
-        setLayout(new BorderLayout(8, 8));
-        setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
+        this.formatRupiah = NumberFormat.getCurrencyInstance(Locale.forLanguageTag("id-ID"));
+        this.formatRupiah.setMinimumFractionDigits(0);
+        this.formatRupiah.setMaximumFractionDigits(2);
+
+        this.filterDebounceTimer = new Timer(200, e -> muatData());
+        this.filterDebounceTimer.setRepeats(false);
+
+        setLayout(new BorderLayout());
+        setBackground(ResJusTheme.WORKSPACE_BG);
 
         buatKomponen();
         pasangEvent();
+        muatKategoriCombo();
         muatData();
+        perbaruiModeForm(false);
     }
 
     private static KategoriRepository buatKategoriDefault() {
         KategoriRepositoryMemori repository = new KategoriRepositoryMemori();
-
         repository.simpan("Makanan");
         repository.simpan("Minuman");
-
         return repository;
     }
 
     private void buatKomponen() {
-        // Panel pencarian
-        txtCari = new JTextField(20);
-        btnCari = new JButton("Cari");
+        mainMenuContainer = new JPanel(new GridBagLayout());
+        mainMenuContainer.setBackground(ResJusTheme.WORKSPACE_BG);
 
-        JPanel panelCari = new JPanel(new FlowLayout(FlowLayout.LEFT));
-        panelCari.add(new JLabel("Cari menu:"));
-        panelCari.add(txtCari);
-        panelCari.add(btnCari);
+        menuListPanel = buatPanelDaftarMenu();
+        menuFormPanel = buatPanelFormMenu();
 
-        add(panelCari, BorderLayout.NORTH);
+        GridBagConstraints gbcLeft = new GridBagConstraints();
+        gbcLeft.gridx = 0;
+        gbcLeft.gridy = 0;
+        gbcLeft.weightx = 0.64;
+        gbcLeft.weighty = 1.0;
+        gbcLeft.fill = GridBagConstraints.BOTH;
+        gbcLeft.insets = new Insets(0, 0, 0, ResJusTheme.SPACE_16);
+        mainMenuContainer.add(menuListPanel, gbcLeft);
 
-        // Tabel menu
+        GridBagConstraints gbcRight = new GridBagConstraints();
+        gbcRight.gridx = 1;
+        gbcRight.gridy = 0;
+        gbcRight.weightx = 0.36;
+        gbcRight.weighty = 1.0;
+        gbcRight.fill = GridBagConstraints.BOTH;
+        mainMenuContainer.add(menuFormPanel, gbcRight);
+
+        add(mainMenuContainer, BorderLayout.CENTER);
+    }
+
+    private RoundedPanel buatPanelDaftarMenu() {
+        RoundedPanel panel = RoundedPanel.createCard(new BorderLayout(0, ResJusTheme.SPACE_16));
+
+        JPanel header = new JPanel();
+        header.setOpaque(false);
+        header.setLayout(new BoxLayout(header, BoxLayout.Y_AXIS));
+
+        JLabel judul = new JLabel("Daftar menu");
+        judul.setFont(ResJusTheme.fontBold(ResJusTheme.FONT_SIZE_SECTION));
+        judul.setForeground(ResJusTheme.TEXT_PRIMARY);
+
+        JLabel subjudul = new JLabel("Pilih baris untuk melihat atau mengubah data menu.");
+        subjudul.setFont(ResJusTheme.fontRegular(ResJusTheme.FONT_SIZE_SM));
+        subjudul.setForeground(ResJusTheme.TEXT_SECONDARY);
+
+        header.add(judul);
+        header.add(Box.createVerticalStrut(ResJusTheme.SPACE_4));
+        header.add(subjudul);
+
+        // Toolbar filter (pencarian + filter kategori + kelola kategori)
+        JPanel toolbar = new JPanel(new GridBagLayout());
+        toolbar.setOpaque(false);
+
+        txtCari = new StyledTextField(16, "Cari kode atau nama");
+        txtCari.setName("txtCari");
+        cmbFilterKategori = new StyledComboBox<>();
+        cmbFilterKategori.setName("cmbFilterKategori");
+        btnKelolaKategori = new ActionButton("Kelola kategori", ActionButton.Variant.SECONDARY);
+        btnKelolaKategori.setName("btnKelolaKategori");
+
+        GridBagConstraints c = new GridBagConstraints();
+        c.gridy = 0;
+        c.anchor = GridBagConstraints.WEST;
+        c.insets = new Insets(0, 0, ResJusTheme.SPACE_4, ResJusTheme.SPACE_12);
+
+        c.gridx = 0;
+        c.weightx = 0.55;
+        toolbar.add(buatLabelField("Pencarian"), c);
+
+        c.gridx = 1;
+        c.weightx = 0.30;
+        toolbar.add(buatLabelField("Kategori"), c);
+
+        c.gridx = 2;
+        c.weightx = 0.15;
+        c.insets = new Insets(0, 0, ResJusTheme.SPACE_4, 0);
+        toolbar.add(new JLabel(" "), c);
+
+        c.gridy = 1;
+        c.fill = GridBagConstraints.HORIZONTAL;
+        c.insets = new Insets(0, 0, 0, ResJusTheme.SPACE_12);
+
+        c.gridx = 0;
+        c.weightx = 0.55;
+        toolbar.add(txtCari, c);
+
+        c.gridx = 1;
+        c.weightx = 0.30;
+        toolbar.add(cmbFilterKategori, c);
+
+        c.gridx = 2;
+        c.weightx = 0.15;
+        c.insets = new Insets(0, 0, 0, 0);
+        toolbar.add(btnKelolaKategori, c);
+
+        JPanel panelAtas = new JPanel(new BorderLayout(0, ResJusTheme.SPACE_12));
+        panelAtas.setOpaque(false);
+        panelAtas.add(header, BorderLayout.NORTH);
+        panelAtas.add(toolbar, BorderLayout.CENTER);
+
+        // Tabel & state card
         modelTabel = new DefaultTableModel(
                 new String[] {
-                        "ID", "Kode", "Nama",
-                        "Kategori", "Harga", "Stok", "Tersedia"
+                        "KODE", "NAMA MENU", "KATEGORI", "HARGA", "STOK", "KETERSEDIAAN"
                 }, 0) {
             @Override
             public boolean isCellEditable(int row, int column) {
@@ -99,76 +245,222 @@ public class PanelMenu extends JPanel {
             }
         };
 
-        tabelMenu = new JTable(modelTabel);
-        tabelMenu.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
-        add(new JScrollPane(tabelMenu), BorderLayout.CENTER);
+        tabelMenu = new StyledTable(modelTabel);
+        tabelMenu.alignRight(COL_HARGA);
+        tabelMenu.alignRight(COL_STOK);
+        tabelMenu.useStatusBadgeRenderer(COL_KETERSEDIAAN);
+        aturLebarKolom();
 
-        // Form menu
-        txtKode = new JTextField();
-        txtNama = new JTextField();
-        txtHarga = new JTextField();
-        txtStok = new JTextField();
+        JScrollPane scrollTabel = tabelMenu.wrapInScrollPane();
+        statePanel = new ContentStatePanel();
+        statePanel.setName("statePanel");
 
-        cmbKategori = new JComboBox<>();
-        muatKategoriCombo();
+        listCardLayout = new CardLayout();
+        listCardArea = new JPanel(listCardLayout);
+        listCardArea.setOpaque(false);
+        listCardArea.add(scrollTabel, CARD_TABLE);
+        listCardArea.add(statePanel, CARD_STATE);
 
-        chkTersedia = new JCheckBox("Tersedia", true);
+        labelRingkasanMenu = new JLabel("0 menu");
+        labelRingkasanMenu.setName("labelRingkasanMenu");
+        labelRingkasanMenu.setFont(ResJusTheme.fontRegular(ResJusTheme.FONT_SIZE_SM));
+        labelRingkasanMenu.setForeground(ResJusTheme.TEXT_SECONDARY);
 
-        JPanel panelForm = new JPanel(new GridLayout(0, 4, 8, 8));
-        panelForm.setBorder(
-                BorderFactory.createTitledBorder("Form Data Menu"));
+        panel.add(panelAtas, BorderLayout.NORTH);
+        panel.add(listCardArea, BorderLayout.CENTER);
+        panel.add(labelRingkasanMenu, BorderLayout.SOUTH);
+        return panel;
+    }
 
-        panelForm.add(new JLabel("Kode Menu"));
-        panelForm.add(txtKode);
+    private void aturLebarKolom() {
+        TableColumnModel columns = tabelMenu.getColumnModel();
+        columns.getColumn(COL_KODE).setPreferredWidth(72);
+        columns.getColumn(COL_NAMA).setPreferredWidth(180);
+        columns.getColumn(COL_KATEGORI).setPreferredWidth(105);
+        columns.getColumn(COL_HARGA).setPreferredWidth(105);
+        columns.getColumn(COL_STOK).setPreferredWidth(64);
+        columns.getColumn(COL_KETERSEDIAAN).setPreferredWidth(124);
+    }
 
-        panelForm.add(new JLabel("Nama Menu"));
-        panelForm.add(txtNama);
+    private RoundedPanel buatPanelFormMenu() {
+        RoundedPanel panel = RoundedPanel.createCard(new BorderLayout(0, ResJusTheme.SPACE_16));
+        panel.setPreferredSize(new Dimension(360, 0));
+        panel.setMinimumSize(new Dimension(310, 0));
 
-        panelForm.add(new JLabel("Kategori"));
-        panelForm.add(cmbKategori);
+        JPanel header = new JPanel();
+        header.setOpaque(false);
+        header.setLayout(new BoxLayout(header, BoxLayout.Y_AXIS));
 
-        panelForm.add(new JLabel("Harga"));
-        panelForm.add(txtHarga);
+        JLabel judul = new JLabel("Data menu");
+        judul.setFont(ResJusTheme.fontBold(ResJusTheme.FONT_SIZE_SECTION));
+        judul.setForeground(ResJusTheme.TEXT_PRIMARY);
 
-        panelForm.add(new JLabel("Stok"));
-        panelForm.add(txtStok);
+        JLabel subjudul = new JLabel("Kode harus unik. Stok 0 berarti menu habis.");
+        subjudul.setFont(ResJusTheme.fontRegular(ResJusTheme.FONT_SIZE_SM));
+        subjudul.setForeground(ResJusTheme.TEXT_SECONDARY);
 
-        panelForm.add(new JLabel("Ketersediaan"));
-        panelForm.add(chkTersedia);
+        header.add(judul);
+        header.add(Box.createVerticalStrut(ResJusTheme.SPACE_4));
+        header.add(subjudul);
 
-        // Tombol
-        btnTambah = new JButton("Tambah");
-        btnKelolaKategori = new JButton("Kelola Kategori");
-        btnUbah = new JButton("Ubah");
-        btnHapus = new JButton("Hapus");
-        btnBersihkan = new JButton("Bersihkan");
+        formBanner = new AlertBanner();
+        formBanner.setName("formBanner");
+        formBanner.setVisible(false);
 
-        JPanel panelTombol = new JPanel(
-                new FlowLayout(FlowLayout.CENTER));
+        JPanel panelAtas = new JPanel(new BorderLayout(0, ResJusTheme.SPACE_12));
+        panelAtas.setOpaque(false);
+        panelAtas.add(header, BorderLayout.NORTH);
+        panelAtas.add(formBanner, BorderLayout.SOUTH);
 
+        txtKode = new StyledTextField(12, "Contoh: M001");
+        txtKode.setName("txtKode");
+        txtNama = new StyledTextField(18, "Contoh: Nasi Goreng");
+        txtNama.setName("txtNama");
+        cmbKategori = new StyledComboBox<>();
+        cmbKategori.setName("cmbKategori");
+        txtHarga = new StyledTextField(10, "25000");
+        txtHarga.setName("txtHarga");
+        txtStok = new StyledTextField(6, "0");
+        txtStok.setName("txtStok");
+        cmbKetersediaan = new StyledComboBox<>(new String[] {
+                OPSI_TERSEDIA,
+                OPSI_TIDAK_TERSEDIA
+        });
+        cmbKetersediaan.setName("cmbKetersediaan");
+
+        JPanel formFields = new JPanel(new GridBagLayout());
+        formFields.setOpaque(false);
+
+        int row = 0;
+        row = tambahFieldVertikal(formFields, row, "Kode menu", txtKode);
+        row = tambahFieldVertikal(formFields, row, "Nama menu", txtNama);
+        row = tambahFieldVertikal(formFields, row, "Kategori", cmbKategori);
+
+        JPanel panelHargaStok = new JPanel(new GridLayout(1, 2, ResJusTheme.SPACE_12, 0));
+        panelHargaStok.setOpaque(false);
+        panelHargaStok.add(buatBlokField("Harga (Rp)", txtHarga));
+        panelHargaStok.add(buatBlokField("Stok", txtStok));
+
+        GridBagConstraints gbcRow = new GridBagConstraints();
+        gbcRow.gridx = 0;
+        gbcRow.gridy = row++;
+        gbcRow.weightx = 1.0;
+        gbcRow.fill = GridBagConstraints.HORIZONTAL;
+        gbcRow.insets = new Insets(0, 0, ResJusTheme.SPACE_12, 0);
+        formFields.add(panelHargaStok, gbcRow);
+
+        row = tambahFieldVertikal(formFields, row, "Ketersediaan", cmbKetersediaan);
+
+        GridBagConstraints gbcGlue = new GridBagConstraints();
+        gbcGlue.gridx = 0;
+        gbcGlue.gridy = row;
+        gbcGlue.weightx = 1.0;
+        gbcGlue.weighty = 1.0;
+        gbcGlue.fill = GridBagConstraints.VERTICAL;
+        formFields.add(Box.createVerticalGlue(), gbcGlue);
+
+        JScrollPane scrollForm = new JScrollPane(formFields);
+        scrollForm.setBorder(null);
+        scrollForm.setOpaque(false);
+        scrollForm.getViewport().setOpaque(false);
+
+        btnTambah = new ActionButton("Tambah menu", ActionButton.Variant.PRIMARY);
+        btnTambah.setName("btnTambah");
+        btnReset = new ActionButton("Reset", ActionButton.Variant.SECONDARY);
+        btnReset.setName("btnReset");
+        btnHapus = new ActionButton("Hapus", ActionButton.Variant.DANGER);
+        btnHapus.setName("btnHapus");
+        btnSimpan = new ActionButton("Simpan perubahan", ActionButton.Variant.SECONDARY);
+        btnSimpan.setName("btnSimpan");
+
+        JPanel panelTombol = new JPanel(new GridLayout(2, 2, ResJusTheme.SPACE_8, ResJusTheme.SPACE_8));
+        panelTombol.setOpaque(false);
         panelTombol.add(btnTambah);
-        panelTombol.add(btnUbah);
+        panelTombol.add(btnReset);
         panelTombol.add(btnHapus);
-        panelTombol.add(btnBersihkan);
-        panelTombol.add(btnKelolaKategori);
+        panelTombol.add(btnSimpan);
 
-        JPanel panelBawah = new JPanel(new BorderLayout(8, 8));
-        panelBawah.add(panelForm, BorderLayout.CENTER);
-        panelBawah.add(panelTombol, BorderLayout.SOUTH);
+        panel.add(panelAtas, BorderLayout.NORTH);
+        panel.add(scrollForm, BorderLayout.CENTER);
+        panel.add(panelTombol, BorderLayout.SOUTH);
+        return panel;
+    }
 
-        add(panelBawah, BorderLayout.SOUTH);
+    private int tambahFieldVertikal(
+            JPanel container,
+            int gridy,
+            String labelText,
+            java.awt.Component input) {
+        GridBagConstraints gbcLabel = new GridBagConstraints();
+        gbcLabel.gridx = 0;
+        gbcLabel.gridy = gridy;
+        gbcLabel.weightx = 1.0;
+        gbcLabel.anchor = GridBagConstraints.WEST;
+        gbcLabel.insets = new Insets(0, 0, ResJusTheme.SPACE_4, 0);
+        container.add(buatLabelField(labelText), gbcLabel);
+
+        GridBagConstraints gbcInput = new GridBagConstraints();
+        gbcInput.gridx = 0;
+        gbcInput.gridy = gridy + 1;
+        gbcInput.weightx = 1.0;
+        gbcInput.fill = GridBagConstraints.HORIZONTAL;
+        gbcInput.insets = new Insets(0, 0, ResJusTheme.SPACE_12, 0);
+        container.add(input, gbcInput);
+
+        return gridy + 2;
+    }
+
+    private JPanel buatBlokField(String labelText, java.awt.Component input) {
+        JPanel block = new JPanel(new BorderLayout(0, ResJusTheme.SPACE_4));
+        block.setOpaque(false);
+        block.add(buatLabelField(labelText), BorderLayout.NORTH);
+        block.add(input, BorderLayout.CENTER);
+        return block;
+    }
+
+    private JLabel buatLabelField(String text) {
+        JLabel label = new JLabel(text);
+        label.setFont(ResJusTheme.fontBold(ResJusTheme.FONT_SIZE_SM));
+        label.setForeground(ResJusTheme.TEXT_PRIMARY);
+        return label;
     }
 
     private void pasangEvent() {
         btnTambah.addActionListener(e -> onTambah());
-        btnUbah.addActionListener(e -> onUbah());
+        btnSimpan.addActionListener(e -> onUbah());
         btnHapus.addActionListener(e -> onHapus());
-        btnBersihkan.addActionListener(e -> bersihkanForm());
+        btnReset.addActionListener(e -> {
+            bersihkanForm();
+            sembunyikanPesanForm();
+        });
         btnKelolaKategori.addActionListener(e -> onKelolaKategori());
 
-        btnCari.addActionListener(e -> onCari());
+        txtCari.addActionListener(e -> {
+            filterDebounceTimer.stop();
+            muatData();
+        });
+        txtCari.getDocument().addDocumentListener(new DocumentListener() {
+            @Override
+            public void insertUpdate(DocumentEvent e) {
+                jadwalkanFilter();
+            }
 
-        txtCari.addActionListener(e -> onCari());
+            @Override
+            public void removeUpdate(DocumentEvent e) {
+                jadwalkanFilter();
+            }
+
+            @Override
+            public void changedUpdate(DocumentEvent e) {
+                jadwalkanFilter();
+            }
+        });
+
+        cmbFilterKategori.addActionListener(e -> {
+            if (!sedangMemuatCombo) {
+                muatData();
+            }
+        });
 
         tabelMenu.getSelectionModel().addListSelectionListener(e -> {
             if (!e.getValueIsAdjusting()) {
@@ -177,224 +469,150 @@ public class PanelMenu extends JPanel {
         });
     }
 
+    private void jadwalkanFilter() {
+        filterDebounceTimer.restart();
+    }
+
     private void onTambah() {
+        resetValidasiField();
         try {
             KategoriMenu kategori = (KategoriMenu) cmbKategori.getSelectedItem();
-
             if (kategori == null) {
-                throw new IllegalArgumentException(
-                        "Silakan pilih kategori menu.");
+                throw new IllegalArgumentException("Silakan pilih kategori menu.");
             }
+
+            BigDecimal harga = parseHarga(txtHarga.getText());
+            int stok = parseStok(txtStok.getText());
+            boolean tersedia = OPSI_TERSEDIA.equals(cmbKetersediaan.getSelectedItem());
 
             menuService.tambahMenu(
                     txtKode.getText(),
                     txtNama.getText(),
                     kategori.getIdKategori(),
-                    new BigDecimal(txtHarga.getText().trim().replace(",", ".")),
-                    Integer.parseInt(txtStok.getText().trim()),
-                    chkTersedia.isSelected());
+                    harga,
+                    stok,
+                    tersedia);
 
             muatData();
             bersihkanForm();
-
-            JOptionPane.showMessageDialog(
-                    this,
-                    "Menu berhasil ditambahkan.");
-
-        } catch (NumberFormatException ex) {
-            JOptionPane.showMessageDialog(
-                    this,
-                    "Harga harus berupa angka dan stok harus berupa bilangan bulat.",
-                    "Input tidak valid",
-                    JOptionPane.WARNING_MESSAGE);
-
+            tampilkanPesanForm("Menu berhasil ditambahkan.", AlertBanner.Type.SUCCESS);
         } catch (IllegalArgumentException ex) {
-            JOptionPane.showMessageDialog(
-                    this,
-                    ex.getMessage(),
-                    "Gagal menambahkan menu",
-                    JOptionPane.WARNING_MESSAGE);
+            tanganiErrorForm("Gagal menambahkan menu", ex);
+        } catch (IllegalStateException ex) {
+            tampilkanPesanForm("Gagal menyimpan ke database: " + ex.getMessage(), AlertBanner.Type.ERROR);
         }
     }
 
     private void onUbah() {
-        int baris = tabelMenu.getSelectedRow();
-
-        if (baris < 0) {
-            JOptionPane.showMessageDialog(
-                    this,
-                    "Pilih menu yang ingin diubah.");
+        if (kodeTerpilih == null) {
+            tampilkanPesanForm("Pilih menu pada tabel sebelum menyimpan perubahan.", AlertBanner.Type.WARNING);
             return;
         }
 
+        resetValidasiField();
         try {
-            int modelRow = tabelMenu.convertRowIndexToModel(baris);
-
-            String kodeLama = modelTabel.getValueAt(
-                    modelRow, 1).toString();
-
             KategoriMenu kategori = (KategoriMenu) cmbKategori.getSelectedItem();
-
             if (kategori == null) {
-                throw new IllegalArgumentException(
-                        "Silakan pilih kategori menu.");
+                throw new IllegalArgumentException("Silakan pilih kategori menu.");
             }
 
+            BigDecimal harga = parseHarga(txtHarga.getText());
+            int stok = parseStok(txtStok.getText());
+            boolean tersedia = OPSI_TERSEDIA.equals(cmbKetersediaan.getSelectedItem());
+
             menuService.ubahMenu(
-                    kodeLama,
+                    kodeTerpilih,
                     txtNama.getText(),
                     kategori.getIdKategori(),
-                    new BigDecimal(txtHarga.getText().trim().replace(",", ".")),
-                    Integer.parseInt(txtStok.getText().trim()),
-                    chkTersedia.isSelected());
+                    harga,
+                    stok,
+                    tersedia);
 
             muatData();
             bersihkanForm();
-
-            JOptionPane.showMessageDialog(
-                    this,
-                    "Menu berhasil diperbarui.");
-
-        } catch (NumberFormatException ex) {
-            JOptionPane.showMessageDialog(
-                    this,
-                    "Harga atau stok tidak valid.");
-
+            tampilkanPesanForm("Perubahan menu berhasil disimpan.", AlertBanner.Type.SUCCESS);
         } catch (IllegalArgumentException ex) {
-            JOptionPane.showMessageDialog(
-                    this,
-                    ex.getMessage());
+            tanganiErrorForm("Gagal memperbarui menu", ex);
+        } catch (IllegalStateException ex) {
+            tampilkanPesanForm("Gagal memperbarui data di database: " + ex.getMessage(), AlertBanner.Type.ERROR);
         }
     }
 
     private void onHapus() {
-        int baris = tabelMenu.getSelectedRow();
-
-        if (baris < 0) {
-            JOptionPane.showMessageDialog(
-                    this,
-                    "Pilih menu yang ingin dihapus.");
+        if (kodeTerpilih == null) {
+            tampilkanPesanForm("Pilih menu yang ingin dihapus.", AlertBanner.Type.WARNING);
             return;
         }
 
-        int pilihan = JOptionPane.showConfirmDialog(
-                this,
-                "Apakah kamu yakin ingin menghapus menu ini?",
-                "Konfirmasi Hapus",
-                JOptionPane.YES_NO_OPTION);
+        String namaMenu = txtNama.getText().trim();
+        String judul = namaMenu.isEmpty()
+                ? "Hapus menu " + kodeTerpilih + "?"
+                : "Hapus " + namaMenu + " (" + kodeTerpilih + ")?";
 
-        if (pilihan != JOptionPane.YES_OPTION) {
+        boolean dikonfirmasi = AppDialog.showConfirmDanger(
+                this,
+                judul,
+                "Konfirmasi penghapusan menu",
+                "Periksa menu yang dipilih sebelum melanjutkan. Menu yang sudah masuk riwayat pesanan tidak dapat dihapus.",
+                "Kembali",
+                "Hapus menu");
+
+        if (!dikonfirmasi) {
             return;
         }
 
         try {
-            int modelRow = tabelMenu.convertRowIndexToModel(baris);
-
-            String kode = modelTabel.getValueAt(
-                    modelRow, 1).toString();
-
-            menuService.hapusMenu(kode);
-
+            menuService.hapusMenu(kodeTerpilih);
             muatData();
             bersihkanForm();
-
-            JOptionPane.showMessageDialog(
-                    this,
-                    "Menu berhasil dihapus.");
-
-        } catch (IllegalArgumentException e) {
-            JOptionPane.showMessageDialog(
-                    this,
-                    e.getMessage());
-        }
-    }
-
-    private void onCari() {
-        String kataKunci = txtCari.getText().trim();
-
-        modelTabel.setRowCount(0);
-
-        for (MenuItem menu : menuService.cariMenu(kataKunci)) {
-            tambahBaris(menu);
+            tampilkanPesanForm("Menu berhasil dihapus.", AlertBanner.Type.SUCCESS);
+        } catch (IllegalArgumentException ex) {
+            if (ex.getMessage() != null
+                    && ex.getMessage().toLowerCase(Locale.ROOT).contains("digunakan dalam pesanan")) {
+                AppDialog.showError(
+                        this,
+                        "Menu tidak dapat dihapus",
+                        "Riwayat transaksi terikat",
+                        ex.getMessage(),
+                        "Pertahankan menu ini atau ubah ketersediaannya menjadi Tidak tersedia.",
+                        "Kembali ke data menu");
+            } else {
+                tampilkanPesanForm(ex.getMessage(), AlertBanner.Type.ERROR);
+            }
+        } catch (IllegalStateException ex) {
+            tampilkanPesanForm("Gagal menghapus menu dari database: " + ex.getMessage(), AlertBanner.Type.ERROR);
         }
     }
 
     private void onPilihBaris() {
         int baris = tabelMenu.getSelectedRow();
-
         if (baris < 0) {
             return;
         }
 
         int modelRow = tabelMenu.convertRowIndexToModel(baris);
+        String kode = modelTabel.getValueAt(modelRow, COL_KODE).toString();
 
-        String kode = modelTabel.getValueAt(
-                modelRow, 1).toString();
-
-        MenuItem menu = menuService.cariKode(kode);
-
-        if (menu == null) {
-            return;
-        }
-
-        txtKode.setText(menu.getKodeMenu());
-        txtNama.setText(menu.getNama());
-        txtHarga.setText(menu.getHarga().toPlainString());
-        txtStok.setText(String.valueOf(menu.getStok()));
-
-        chkTersedia.setSelected(menu.isTersedia());
-
-        pilihKategori(menu.getKategori());
-
-        txtKode.setEditable(false);
-    }
-
-    private void pilihKategori(KategoriMenu kategori) {
-        for (int i = 0; i < cmbKategori.getItemCount(); i++) {
-            KategoriMenu item = cmbKategori.getItemAt(i);
-
-            if (item.getIdKategori() == kategori.getIdKategori()) {
-                cmbKategori.setSelectedIndex(i);
+        try {
+            MenuItem menu = menuService.cariKode(kode);
+            if (menu == null) {
                 return;
             }
-        }
-    }
 
-    private void bersihkanForm() {
-        txtKode.setText("");
-        txtNama.setText("");
-        txtHarga.setText("");
-        txtStok.setText("");
+            resetValidasiField();
+            sembunyikanPesanForm();
 
-        chkTersedia.setSelected(true);
-        if (cmbKategori.getItemCount() > 0) {
-            cmbKategori.setSelectedIndex(0);
-        } else {
-            cmbKategori.setSelectedIndex(-1);
-        }
+            kodeTerpilih = menu.getKodeMenu();
+            txtKode.setText(menu.getKodeMenu());
+            txtNama.setText(menu.getNama());
+            txtHarga.setText(menu.getHarga().stripTrailingZeros().toPlainString());
+            txtStok.setText(String.valueOf(menu.getStok()));
+            cmbKetersediaan.setSelectedItem(menu.isTersedia() ? OPSI_TERSEDIA : OPSI_TIDAK_TERSEDIA);
+            pilihKategori(menu.getKategori());
 
-        txtKode.setEditable(true);
-
-        tabelMenu.clearSelection();
-    }
-
-    private void tambahBaris(MenuItem menu) {
-        modelTabel.addRow(new Object[] {
-                menu.getIdMenu(),
-                menu.getKodeMenu(),
-                menu.getNama(),
-                menu.getKategori().getNamaKategori(),
-                menu.getHarga(),
-                menu.getStok(),
-                menu.isTersedia() ? "Ya" : "Tidak"
-        });
-    }
-
-    public void muatData() {
-        modelTabel.setRowCount(0);
-
-        for (MenuItem menu : menuService.semuaMenu()) {
-            tambahBaris(menu);
+            perbaruiModeForm(true);
+        } catch (IllegalStateException ex) {
+            tampilkanPesanForm("Gagal memuat detail menu: " + ex.getMessage(), AlertBanner.Type.ERROR);
         }
     }
 
@@ -402,40 +620,310 @@ public class PanelMenu extends JPanel {
         DialogKategori dialog = new DialogKategori(
                 SwingUtilities.getWindowAncestor(this),
                 kategoriService);
-
         dialog.setVisible(true);
 
         muatKategoriCombo();
         muatData();
     }
 
-    private void muatKategoriCombo() {
-        Integer idTerpilih = null;
-
-        Object pilihan = cmbKategori.getSelectedItem();
-
-        if (pilihan instanceof KategoriMenu) {
-            KategoriMenu kategori = (KategoriMenu) pilihan;
-            idTerpilih = kategori.getIdKategori();
+    private void pilihKategori(KategoriMenu kategori) {
+        if (kategori == null) {
+            return;
         }
-
-        cmbKategori.removeAllItems();
-
-        KategoriMenu kategoriTerpilih = null;
-
-        for (KategoriMenu kategori : kategoriRepo.semuaKategori()) {
-            cmbKategori.addItem(kategori);
-
-            if (idTerpilih != null
-                    && kategori.getIdKategori() == idTerpilih) {
-                kategoriTerpilih = kategori;
+        for (int i = 0; i < cmbKategori.getItemCount(); i++) {
+            KategoriMenu item = cmbKategori.getItemAt(i);
+            if (item != null && item.getIdKategori() == kategori.getIdKategori()) {
+                cmbKategori.setSelectedIndex(i);
+                return;
             }
         }
+    }
 
-        if (kategoriTerpilih != null) {
-            cmbKategori.setSelectedItem(kategoriTerpilih);
-        } else if (cmbKategori.getItemCount() > 0) {
+    private void bersihkanForm() {
+        kodeTerpilih = null;
+        txtKode.setText("");
+        txtNama.setText("");
+        txtHarga.setText("");
+        txtStok.setText("");
+        cmbKetersediaan.setSelectedIndex(0);
+
+        if (cmbKategori.getItemCount() > 0) {
             cmbKategori.setSelectedIndex(0);
+        } else {
+            cmbKategori.setSelectedIndex(-1);
         }
+
+        resetValidasiField();
+        tabelMenu.clearSelection();
+        perbaruiModeForm(false);
+    }
+
+    private void perbaruiModeForm(boolean modeEdit) {
+        txtKode.setEditable(!modeEdit);
+        btnTambah.setEnabled(!modeEdit);
+        btnTambah.setVariant(modeEdit ? ActionButton.Variant.SECONDARY : ActionButton.Variant.PRIMARY);
+
+        btnSimpan.setEnabled(modeEdit);
+        btnSimpan.setVariant(modeEdit ? ActionButton.Variant.PRIMARY : ActionButton.Variant.SECONDARY);
+
+        btnHapus.setEnabled(modeEdit);
+    }
+
+    private BigDecimal parseHarga(String rawHarga) {
+        String bersih = rawHarga == null ? "" : rawHarga.trim();
+        if (bersih.toLowerCase(Locale.ROOT).startsWith("rp")) {
+            bersih = bersih.substring(2).trim();
+        }
+        bersih = bersih.replace(" ", "");
+        if (bersih.matches("\\d{1,3}(\\.\\d{3})+")) {
+            bersih = bersih.replace(".", "");
+        } else {
+            bersih = bersih.replace(",", ".");
+        }
+        try {
+            return new BigDecimal(bersih);
+        } catch (NumberFormatException ex) {
+            txtHarga.setInvalid(true);
+            throw new IllegalArgumentException("Harga harus berupa angka yang valid dan lebih dari Rp0.");
+        }
+    }
+
+    private int parseStok(String rawStok) {
+        String bersih = rawStok == null ? "" : rawStok.trim();
+        try {
+            return Integer.parseInt(bersih);
+        } catch (NumberFormatException ex) {
+            txtStok.setInvalid(true);
+            throw new IllegalArgumentException("Stok harus berupa bilangan bulat (0 atau lebih).");
+        }
+    }
+
+    private void tanganiErrorForm(String judulDialog, IllegalArgumentException ex) {
+        String pesan = ex.getMessage() == null ? "Input tidak valid." : ex.getMessage();
+        String lower = pesan.toLowerCase(Locale.ROOT);
+
+        if (lower.contains("kode")) {
+            txtKode.setInvalid(true);
+        }
+        if (lower.contains("nama")) {
+            txtNama.setInvalid(true);
+        }
+        if (lower.contains("harga")) {
+            txtHarga.setInvalid(true);
+        }
+        if (lower.contains("stok")) {
+            txtStok.setInvalid(true);
+        }
+
+        if (lower.contains("kode menu sudah digunakan")) {
+            tampilkanPesanForm(pesan, AlertBanner.Type.ERROR);
+            AppDialog.showError(
+                    this,
+                    "Kode menu sudah dipakai",
+                    judulDialog,
+                    pesan,
+                    "Data menu belum disimpan. Gunakan kode menu yang unik.",
+                    "Kembali ke data menu");
+            return;
+        }
+
+        tampilkanPesanForm(pesan, AlertBanner.Type.ERROR);
+    }
+
+    private void resetValidasiField() {
+        txtKode.setInvalid(false);
+        txtNama.setInvalid(false);
+        txtHarga.setInvalid(false);
+        txtStok.setInvalid(false);
+    }
+
+    private void tampilkanPesanForm(String pesan, AlertBanner.Type type) {
+        formBanner.setAlert(pesan, type);
+        formBanner.setVisible(true);
+        menuFormPanel.revalidate();
+        menuFormPanel.repaint();
+    }
+
+    private void sembunyikanPesanForm() {
+        formBanner.setVisible(false);
+        menuFormPanel.revalidate();
+        menuFormPanel.repaint();
+    }
+
+    public void muatData() {
+        try {
+            String kataKunci = txtCari.getText().trim();
+            List<MenuItem> hasilCari = menuService.cariMenu(kataKunci);
+            KategoriMenu filterKategori = ambilFilterKategori();
+
+            List<MenuItem> hasilTampil = new ArrayList<>();
+            int jumlahHabis = 0;
+            for (MenuItem menu : hasilCari) {
+                if (filterKategori != null
+                        && (menu.getKategori() == null
+                                || menu.getKategori().getIdKategori() != filterKategori.getIdKategori())) {
+                    continue;
+                }
+                hasilTampil.add(menu);
+                if (menu.getStok() == 0 || !menu.isTersedia()) {
+                    jumlahHabis++;
+                }
+            }
+
+            modelTabel.setRowCount(0);
+            for (MenuItem menu : hasilTampil) {
+                tambahBaris(menu);
+            }
+
+            perbaruiRingkasan(hasilTampil.size(), jumlahHabis, !kataKunci.isEmpty() || filterKategori != null);
+
+            if (hasilTampil.isEmpty()) {
+                if (!kataKunci.isEmpty() || filterKategori != null) {
+                    statePanel.showEmpty(
+                            "Menu tidak ditemukan",
+                            "Ubah kata kunci pencarian atau pilih Semua kategori.");
+                } else {
+                    statePanel.showEmpty(
+                            "Belum ada data menu",
+                            "Tambahkan menu baru melalui formulir Data menu di sebelah kanan.");
+                }
+                listCardLayout.show(listCardArea, CARD_STATE);
+            } else {
+                listCardLayout.show(listCardArea, CARD_TABLE);
+                pulihkanSeleksiTabel();
+            }
+        } catch (RuntimeException ex) {
+            modelTabel.setRowCount(0);
+            labelRingkasanMenu.setText("Gagal memuat data menu");
+            statePanel.showError(
+                    "Daftar menu tidak dapat dimuat",
+                    ex.getMessage(),
+                    this::muatUlangSemua);
+            listCardLayout.show(listCardArea, CARD_STATE);
+        }
+    }
+
+    private void muatUlangSemua() {
+        muatKategoriCombo();
+        muatData();
+    }
+
+    private void pulihkanSeleksiTabel() {
+        if (kodeTerpilih == null) {
+            return;
+        }
+        for (int i = 0; i < modelTabel.getRowCount(); i++) {
+            Object val = modelTabel.getValueAt(i, COL_KODE);
+            if (val != null && kodeTerpilih.equalsIgnoreCase(val.toString())) {
+                int viewRow = tabelMenu.convertRowIndexToView(i);
+                if (viewRow >= 0) {
+                    tabelMenu.setRowSelectionInterval(viewRow, viewRow);
+                }
+                return;
+            }
+        }
+    }
+
+    private KategoriMenu ambilFilterKategori() {
+        Object terpilih = cmbFilterKategori.getSelectedItem();
+        if (terpilih instanceof KategoriMenu) {
+            return (KategoriMenu) terpilih;
+        }
+        return null;
+    }
+
+    private void perbaruiRingkasan(int totalTampil, int jumlahHabis, boolean sedangDifilter) {
+        String prefix = sedangDifilter ? "Menampilkan " : "";
+        labelRingkasanMenu.setText(
+                prefix + totalTampil + " menu  \u00B7  " + jumlahHabis + " menu habis / nonaktif");
+    }
+
+    private void tambahBaris(MenuItem menu) {
+        String statusBadgeText;
+        if (menu.getStok() == 0) {
+            statusBadgeText = "HABIS";
+        } else if (!menu.isTersedia()) {
+            statusBadgeText = "TIDAK TERSEDIA";
+        } else {
+            statusBadgeText = "TERSEDIA";
+        }
+
+        modelTabel.addRow(new Object[] {
+                menu.getKodeMenu(),
+                menu.getNama(),
+                menu.getKategori() == null ? "-" : menu.getKategori().getNamaKategori(),
+                formatRupiah.format(menu.getHarga()),
+                menu.getStok(),
+                statusBadgeText
+        });
+    }
+
+    private void muatKategoriCombo() {
+        sedangMemuatCombo = true;
+        try {
+            Integer idFormTerpilih = null;
+            Object pilihanForm = cmbKategori.getSelectedItem();
+            if (pilihanForm instanceof KategoriMenu) {
+                idFormTerpilih = ((KategoriMenu) pilihanForm).getIdKategori();
+            }
+
+            Integer idFilterTerpilih = null;
+            Object pilihanFilter = cmbFilterKategori.getSelectedItem();
+            if (pilihanFilter instanceof KategoriMenu) {
+                idFilterTerpilih = ((KategoriMenu) pilihanFilter).getIdKategori();
+            }
+
+            cmbKategori.removeAllItems();
+            cmbFilterKategori.removeAllItems();
+            cmbFilterKategori.addItem(OPSI_SEMUA_KATEGORI);
+
+            List<KategoriMenu> daftarKategori = kategoriService.semuaKategori();
+            KategoriMenu formTerpilihObj = null;
+            KategoriMenu filterTerpilihObj = null;
+
+            for (KategoriMenu kategori : daftarKategori) {
+                cmbKategori.addItem(kategori);
+                cmbFilterKategori.addItem(kategori);
+
+                if (idFormTerpilih != null && kategori.getIdKategori() == idFormTerpilih) {
+                    formTerpilihObj = kategori;
+                }
+                if (idFilterTerpilih != null && kategori.getIdKategori() == idFilterTerpilih) {
+                    filterTerpilihObj = kategori;
+                }
+            }
+
+            if (formTerpilihObj != null) {
+                cmbKategori.setSelectedItem(formTerpilihObj);
+            } else if (cmbKategori.getItemCount() > 0) {
+                cmbKategori.setSelectedIndex(0);
+            }
+
+            if (filterTerpilihObj != null) {
+                cmbFilterKategori.setSelectedItem(filterTerpilihObj);
+            } else {
+                cmbFilterKategori.setSelectedIndex(0);
+            }
+        } catch (RuntimeException ex) {
+            tampilkanPesanForm("Gagal memuat daftar kategori: " + ex.getMessage(), AlertBanner.Type.ERROR);
+        } finally {
+            sedangMemuatCombo = false;
+        }
+    }
+
+    public JPanel getMainMenuContainer() {
+        return mainMenuContainer;
+    }
+
+    public RoundedPanel getMenuListPanel() {
+        return menuListPanel;
+    }
+
+    public RoundedPanel getMenuFormPanel() {
+        return menuFormPanel;
+    }
+
+    public StyledTable getTabelMenu() {
+        return tabelMenu;
     }
 }
