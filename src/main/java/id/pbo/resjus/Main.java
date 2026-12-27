@@ -6,13 +6,24 @@ import javax.swing.SwingUtilities;
 import id.pbo.resjus.gui.MainFrame;
 import id.pbo.resjus.gui.PanelLaporan;
 import id.pbo.resjus.gui.PanelMenu;
+import id.pbo.resjus.gui.PanelPembayaran;
+import id.pbo.resjus.model.DetailPesanan;
+import id.pbo.resjus.model.Kasir;
+import id.pbo.resjus.model.MenuItem;
+import id.pbo.resjus.model.Pesanan;
+import id.pbo.resjus.model.TipePesanan;
 import id.pbo.resjus.repository.KategoriRepository;
 import id.pbo.resjus.repository.KategoriRepositoryDatabase;
 import id.pbo.resjus.repository.LaporanRepository;
 import id.pbo.resjus.repository.LaporanRepositoryDatabase;
 import id.pbo.resjus.repository.MenuRepository;
 import id.pbo.resjus.repository.MenuRepositoryDatabase;
+import id.pbo.resjus.repository.PembayaranRepositoryMemori;
 import id.pbo.resjus.service.LaporanService;
+import id.pbo.resjus.service.PembayaranService;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
 
 public class Main {
 
@@ -33,6 +44,13 @@ public class Main {
                     menuRepository,
                     kategoriRepository);
             PanelLaporan panelLaporan = new PanelLaporan(laporanService);
+            PembayaranService pembayaranService =
+                    new PembayaranService(new PembayaranRepositoryMemori());
+            Pesanan pesananPembayaran = buatPesananPembayaran(
+                    menuRepository,
+                    new Kasir("K001", "Budi Kasir"));
+            PanelPembayaran panelPembayaran =
+                    new PanelPembayaran(pembayaranService, pesananPembayaran);
 
             // Merangkai jendela utama dan ruang kerja.
             MainFrame frame = new MainFrame("ResJus - POS Desktop");
@@ -54,6 +72,15 @@ public class Main {
                     "Lihat riwayat, pendapatan LUNAS, dan menu terlaris berdasarkan waktu bayar.",
                     "Ringkasan hanya menghitung pembayaran berstatus LUNAS.",
                     panelLaporan);
+            frame.registerWorkspacePage(
+                    "pembayaran",
+                    "Pembayaran",
+                    "Ruang kerja / Pembayaran",
+                    "KASIR / POS DESKTOP",
+                    "Pembayaran pesanan",
+                    "Bayar tunai atau konfirmasi pembayaran non-tunai secara manual.",
+                    "Sistem tidak terhubung ke payment gateway; QRIS dan transfer dikonfirmasi kasir.",
+                    panelPembayaran);
             frame.showWorkspacePage("menu");
             frame.setVisible(true);
 
@@ -68,5 +95,31 @@ public class Main {
 
             ex.printStackTrace();
         }
+    }
+
+    private static Pesanan buatPesananPembayaran(
+            MenuRepository menuRepository,
+            Kasir kasir) {
+        List<MenuItem> menu = menuRepository.semuaMenu();
+        if (menu.isEmpty()) {
+            throw new IllegalStateException(
+                    "Belum ada menu tersedia untuk demonstrasi pembayaran.");
+        }
+
+        MenuItem menuPertama = menu.stream()
+                .filter(MenuItem::isTersedia)
+                .filter(item -> item.getStok() > 0)
+                .findFirst()
+                .orElseThrow(() -> new IllegalStateException(
+                        "Tidak ada menu tersedia untuk pembayaran."));
+
+        DetailPesanan detail = new DetailPesanan(menuPertama, 1, null);
+        return new Pesanan(
+                1,
+                kasir,
+                TipePesanan.DINE_IN,
+                "12",
+                LocalDateTime.now(),
+                new ArrayList<>(List.of(detail)));
     }
 }
