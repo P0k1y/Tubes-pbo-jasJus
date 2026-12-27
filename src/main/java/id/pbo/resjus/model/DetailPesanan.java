@@ -23,6 +23,35 @@ public class DetailPesanan {
         this.catatan = normalisasiCatatan(catatan);
     }
 
+    private DetailPesanan(
+            int idDetail,
+            MenuItem menu,
+            int jumlah,
+            BigDecimal hargaSatuan,
+            String catatan) {
+        this.idDetail = idDetail;
+        this.menu = Objects.requireNonNull(menu, "Menu tidak boleh null.");
+        if (jumlah <= 0) {
+            throw new IllegalArgumentException("Jumlah item harus lebih dari 0.");
+        }
+        if (hargaSatuan == null || hargaSatuan.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new IllegalArgumentException("Harga satuan harus lebih dari 0.");
+        }
+        this.jumlah = jumlah;
+        this.hargaSatuan = hargaSatuan;
+        this.catatan = normalisasiCatatan(catatan);
+    }
+
+    /** Factory untuk merekonstruksi detail pesanan tersimpan dari database tanpa validasi stok ulang. */
+    public static DetailPesanan dariDatabase(
+            int idDetail,
+            MenuItem menu,
+            int jumlah,
+            BigDecimal hargaSatuan,
+            String catatan) {
+        return new DetailPesanan(idDetail, menu, jumlah, hargaSatuan, catatan);
+    }
+
     public BigDecimal hitungSubtotal() {
         return hargaSatuan.multiply(BigDecimal.valueOf(jumlah));
     }

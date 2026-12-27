@@ -1,0 +1,147 @@
+package id.pbo.resjus.gui;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.math.BigDecimal;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+
+import javax.swing.SwingUtilities;
+
+import org.junit.jupiter.api.Test;
+
+import id.pbo.resjus.model.Kasir;
+import id.pbo.resjus.model.KategoriMenu;
+import id.pbo.resjus.model.MenuItem;
+import id.pbo.resjus.model.MetodePembayaran;
+import id.pbo.resjus.model.TipePesanan;
+import id.pbo.resjus.repository.MenuRepositoryMemori;
+import id.pbo.resjus.repository.PembayaranRepositoryMemori;
+import id.pbo.resjus.service.PembayaranService;
+import id.pbo.resjus.service.StrukFormatter;
+
+class PanelKasirTest {
+
+    private static class Fixture {
+        final MenuRepositoryMemori menuRepo = new MenuRepositoryMemori();
+        final PembayaranRepositoryMemori bayarRepo = new PembayaranRepositoryMemori();
+        final PembayaranService bayarService = new PembayaranService(bayarRepo);
+        final MenuItem jus;
+        final PanelKasir panel;
+        final AtomicReference<StrukFormatter.Data> strukTerakhir = new AtomicReference<>();
+        final AtomicInteger suksesCallback = new AtomicInteger();
+
+        Fixture() throws Exception {
+            KategoriMenu kategori = new KategoriMenu(1, "Minuman");
+            jus = new MenuItem(1, "J001", "Jus Jeruk", kategori,
+                    new BigDecimal("10000"), 5, true);
+            menuRepo.simpan(jus);
+
+            AtomicReference<PanelKasir> ref = new AtomicReference<>();
+            SwingUtilities.invokeAndWait(() -> {
+                PanelKasir p = new PanelKasir(
+                        menuRepo,
+                        bayarService,
+                        new Kasir(2, "Budi", "kasir", "hash", true));
+                p.setStrukHandler(strukTerakhir::set);
+                p.setOnPembayaranBerhasil(suksesCallback::incrementAndGet);
+                ref.set(p);
+            });
+            panel = ref.get();
+        }
+    }
+
+    @Test
+    void tambahHapusDanBatalKeranjangTidakMenyimpanKeRepository() throws Exception {
+        Fixture f = new Fixture();
+
+        SwingUtilities.invokeAndWait(() -> {
+            f.panel.tambahItemLangsung(f.jus, 2, "less sugar");
+            assertEquals(1, f.panel.getKeranjangItems().size());
+            assertEquals(0, f.panel.hitungSubtotalKeranjang().compareTo(new BigDecimal("20000")));
+
+            f.panel.getTabelKeranjang().setRowSelectionInterval(0, 0);
+            f.panel.onHapusItem();
+            assertTrue(f.panel.getKeranjangItems().isEmpty());
+
+            f.panel.tambahItemLangsung(f.jus, 1, null);
+            f.panel.onBatal();
+            assertTrue(f.panel.getKeranjangItems().isEmpty());
+        });
+
+        assertEquals(0, f.bayarRepo.semuaPembayaran().size());
+        assertEquals(5, f.jus.getStok());
+    }
+
+    @Test
+    void pembayaranTunaiBerhasilMenampilkanStrukDanMengosongkanKeranjang() throws Exception {
+        Fixture f = new Fixture();
+
+        SwingUtilities.invokeAndWait(() -> {
+            f.panel.tambahItemLangsung(f.jus, 2, null);
+            f.panel.getTxtDiskon().setText("10");
+            f.panel.getTxtUang().setText("25000");
+            f.panel.onBayar();
+        });
+
+        assertEquals(1, f.bayarRepo.semuaPembayaran().size());
+        assertEquals(1, f.suksesCallback.get());
+        assertEquals(3, f.jus.getStok());
+        assertTrue(f.panel.getKeranjangItems().isEmpty());
+        assertNotNull(f.strukTerakhir.get());
+        assertEquals("1", f.strukTerakhir.get().getNomorAntrean());
+        assertEquals(0, f.strukTerakhir.get().getKembalian().compareTo(new BigDecimal("7000")));
+    }
+
+    @Test
+    void nonTunaiDitolakKasirMempertahankanKeranjangDanTidakMenyimpan() throws Exception {
+        Fixture f = new Fixture();
+
+        SwingUtilities.invokeAndWait(() -> {
+            f.panel.setKonfirmasiNonTunaiHandler((metode, total) -> false);
+            f.panel.tambahItemLangsung(f.jus, 2, null);
+            f.panel.getRbNonTunai().setSelected(true);
+            f.panel.getCmbJenisNonTunai().setSelectedItem(MetodePembayaran.QRIS);
+            f.panel.onBayar();
+        });
+
+        assertEquals(1, f.panel.getKeranjangItems().size());
+        assertEquals(0, f.bayarRepo.semuaPembayaran().size());
+        assertEquals(5, f.jus.getStok());
+    }
+
+    @Test
+    void nonTunaiDikonfirmasiKasirMenyimpanTransaksiDanTakeawayBerjalan() throws Exception {
+        Fixture f = new Fixture();
+
+        SwingUtilities.invokeAndWait(() -> {
+            f.panel.setKonfirmasiNonTunaiHandler((metode, total) -> true);
+            f.panel.getCmbTipe().setSelectedItem(TipePesanan.TAKEAWAY);
+            f.panel.tambahItemLangsung(f.jus, 1, null);
+            f.panel.getRbNonTunai().setSelected(true);
+            f.panel.getCmbJenisNonTunai().setSelectedItem(MetodePembayaran.TRANSFER);
+            f.panel.onBayar();
+        });
+
+        assertEquals(1, f.bayarRepo.semuaPembayaran().size());
+        assertEquals("TRANSFER", f.bayarRepo.semuaPembayaran().get(0).getNamaMetode());
+        assertEquals(0, f.bayarRepo.semuaPembayaran().get(0).getServiceCharge().compareTo(BigDecimal.ZERO));
+        assertTrue(f.panel.getKeranjangItems().isEmpty());
+    }
+
+    @Test
+    void inputHurufPadaUangTidakMenutupAplikasiDanMenjagaKeranjang() throws Exception {
+        Fixture f = new Fixture();
+
+        SwingUtilities.invokeAndWait(() -> {
+            f.panel.tambahItemLangsung(f.jus, 1, null);
+            f.panel.getTxtUang().setText("abc");
+            f.panel.onBayar();
+        });
+
+        assertEquals(1, f.panel.getKeranjangItems().size());
+        assertEquals(0, f.bayarRepo.semuaPembayaran().size());
+    }
+}
