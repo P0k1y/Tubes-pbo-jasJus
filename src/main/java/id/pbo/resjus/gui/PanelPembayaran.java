@@ -112,16 +112,18 @@ public class PanelPembayaran extends JPanel {
         fieldDiskon.setText("0");
         fieldPajak = new StyledTextField(12);
         fieldPajak.setText("0");
+        fieldPajak.setEditable(false);
         fieldService = new StyledTextField(12);
         fieldService.setText("0");
+        fieldService.setEditable(false);
         fieldUangDiterima = new StyledTextField(12);
         fieldReferensi = new StyledTextField(12);
         fieldReferensi.setEditable(false);
 
         panelBayar.add(buatField("Metode", comboMetode));
         panelBayar.add(buatField("Diskon (%)", fieldDiskon));
-        panelBayar.add(buatField("Pajak (Rp)", fieldPajak));
-        panelBayar.add(buatField("Service Charge (Rp)", fieldService));
+        panelBayar.add(buatField("Pajak (Rp) — sementara Rp0", fieldPajak));
+        panelBayar.add(buatField("Service Charge (Rp) — sementara Rp0", fieldService));
         panelBayar.add(buatField("Uang diterima (Rp)", fieldUangDiterima));
         panelBayar.add(buatField("Kode referensi/bukti", fieldReferensi));
 
@@ -203,11 +205,11 @@ public class PanelPembayaran extends JPanel {
         labelAntrean.setText("Status: " + pesanan.getStatus()
                 + (pesanan.getNomorAntrean() == null ? "" : " · Antrean " + pesanan.getNomorAntrean()));
 
-        boolean dineIn = pesanan.getTipe() == TipePesanan.DINE_IN;
-        fieldService.setEditable(dineIn);
-        if (!dineIn) {
-            fieldService.setText("0");
-        }
+        // Tarif pajak & service charge sementara ditetapkan Rp0 hingga disepakati kelompok.
+        fieldPajak.setEditable(false);
+        fieldService.setEditable(false);
+        fieldPajak.setText("0");
+        fieldService.setText("0");
         hitungPreview();
     }
 

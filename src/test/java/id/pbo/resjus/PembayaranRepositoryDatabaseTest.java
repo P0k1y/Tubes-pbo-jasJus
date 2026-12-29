@@ -250,4 +250,68 @@ class PembayaranRepositoryDatabaseTest {
         assertThrows(IllegalArgumentException.class, () -> repo.simpan(pesanan, tunai));
         assertFalse(state.dibuka);
     }
+
+    @Test
+    void bentrokNomorAntreanDuplicateKeyDiulangHinggaBerhasil() {
+        int[] insertPesananKe = {0};
+        int[] jumlahRollback = {0};
+        boolean[] committed = {false};
+
+        SumberKoneksi sumber = () -> (Connection) Proxy.newProxyInstance(
+                Connection.class.getClassLoader(),
+                new Class<?>[]{Connection.class},
+                (p, m, a) -> switch (m.getName()) {
+                    case "setAutoCommit" -> null;
+                    case "commit" -> {
+                        committed[0] = true;
+                        yield null;
+                    }
+                    case "rollback" -> {
+                        jumlahRollback[0]++;
+                        yield null;
+                    }
+                    case "prepareStatement" -> {
+                        String sql = (String) a[0];
+                        yield (PreparedStatement) Proxy.newProxyInstance(
+                                PreparedStatement.class.getClassLoader(),
+                                new Class<?>[]{PreparedStatement.class},
+                                (sp, sm, sa) -> switch (sm.getName()) {
+                                    case "setInt", "setString", "setBigDecimal",
+                                            "setDate", "setTimestamp", "setNull", "close" -> null;
+                                    case "executeQuery" -> fakeIntResult(insertPesananKe[0] + 1);
+                                    case "executeUpdate" -> {
+                                        if (sql.startsWith("INSERT INTO pesanan")) {
+                                            insertPesananKe[0]++;
+                                            if (insertPesananKe[0] == 1) {
+                                                throw new SQLException(
+                                                        "Duplicate entry for key 'uq_antrean_harian'",
+                                                        "23000", 1062);
+                                            }
+                                        }
+                                        yield 1;
+                                    }
+                                    case "getGeneratedKeys" -> fakeIntResult(
+                                            sql.startsWith("INSERT INTO pesanan") ? 55 : 99);
+                                    default -> throw new UnsupportedOperationException(sm.getName());
+                                });
+                    }
+                    case "close" -> null;
+                    default -> throw new UnsupportedOperationException(m.getName());
+                });
+
+        PembayaranRepositoryDatabase repo = new PembayaranRepositoryDatabase(sumber);
+        Pesanan pesanan = buatPesanan(new Kasir(2, "Budi", "kasir", "hash", true));
+        PembayaranTunai tunai = new PembayaranTunai(new BigDecimal("50000"));
+        tunai.hitungTagihan(pesanan.hitungSubtotal(), BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO);
+        tunai.prosesPembayaran();
+
+        HasilSimpan hasil = repo.simpan(pesanan, tunai);
+
+        assertEquals(1, jumlahRollback[0]);
+        assertEquals(2, insertPesananKe[0]);
+        assertEquals(2, hasil.nomorAntrean());
+        assertEquals(55, hasil.idPesanan());
+        assertEquals(99, hasil.idPembayaran());
+        assertTrue(committed[0]);
+    }
 }
