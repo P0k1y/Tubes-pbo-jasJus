@@ -13,6 +13,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.ExecutionException;
+import java.util.function.Consumer;
 
 import javax.swing.Box;
 import javax.swing.BoxLayout;
@@ -20,6 +23,7 @@ import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.SwingUtilities;
+import javax.swing.SwingWorker;
 import javax.swing.Timer;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
@@ -44,7 +48,8 @@ import id.pbo.resjus.service.KategoriService;
 import id.pbo.resjus.service.MenuService;
 
 /**
- * Halaman Admin — Kelola Menu dengan tata letak dua kolom (Daftar Menu & Data Menu).
+ * Halaman Admin — Kelola Menu dengan tata letak dua kolom (Daftar Menu & Data
+ * Menu).
  */
 public class PanelMenu extends JPanel {
 
@@ -98,7 +103,18 @@ public class PanelMenu extends JPanel {
     private ActionButton btnReset;
 
     private boolean sedangMemuatCombo;
+    private boolean sedangMemperbaruiTabel;
     private String kodeTerpilih;
+    private SwingWorker<InitialMenuData, Void> initialLoadWorker;
+    private SwingWorker<List<MenuItem>, Void> searchWorker;
+    private SwingWorker<MenuItem, Void> detailWorker;
+    private SwingWorker<MutationResult, Void> mutationWorker;
+    private long searchRequestId;
+    private long detailRequestId;
+    private boolean searchPending;
+    private boolean mutationInProgress;
+    private boolean detailLoaded;
+    private boolean initialLoadComplete;
 
     public PanelMenu(MenuRepository repo) {
         this(repo, buatKategoriDefault());
@@ -125,9 +141,8 @@ public class PanelMenu extends JPanel {
 
         buatKomponen();
         pasangEvent();
-        muatKategoriCombo();
-        muatData();
         perbaruiModeForm(false);
+        muatAwalAsync();
     }
 
     private static KategoriRepository buatKategoriDefault() {
@@ -463,17 +478,29 @@ public class PanelMenu extends JPanel {
         });
 
         tabelMenu.getSelectionModel().addListSelectionListener(e -> {
-            if (!e.getValueIsAdjusting()) {
+            if (!e.getValueIsAdjusting() && !sedangMemperbaruiTabel) {
                 onPilihBaris();
             }
         });
     }
 
     private void jadwalkanFilter() {
+        if (!initialLoadComplete || initialLoadWorker != null || mutationInProgress) {
+            return;
+        }
+
+        invalidasiPencarian(true);
+        invalidasiDetail();
+        tampilkanLoadingPencarian();
+        perbaruiKontrol();
         filterDebounceTimer.restart();
     }
 
     private void onTambah() {
+        if (!dapatMemulaiOperasi() || kodeTerpilih != null) {
+            return;
+        }
+
         resetValidasiField();
         try {
             KategoriMenu kategori = (KategoriMenu) cmbKategori.getSelectedItem();
@@ -484,27 +511,25 @@ public class PanelMenu extends JPanel {
             BigDecimal harga = parseHarga(txtHarga.getText());
             int stok = parseStok(txtStok.getText());
             boolean tersedia = OPSI_TERSEDIA.equals(cmbKetersediaan.getSelectedItem());
+            String kode = txtKode.getText();
+            String nama = txtNama.getText();
+            int idKategori = kategori.getIdKategori();
 
-            menuService.tambahMenu(
-                    txtKode.getText(),
-                    txtNama.getText(),
-                    kategori.getIdKategori(),
-                    harga,
-                    stok,
-                    tersedia);
-
-            muatData();
-            bersihkanForm();
-            tampilkanPesanForm("Menu berhasil ditambahkan.", AlertBanner.Type.SUCCESS);
+            jalankanMutasiMenu(
+                    "Menyimpan menu...",
+                    "Menu berhasil ditambahkan.",
+                    () -> menuService.tambahMenu(kode, nama, idKategori, harga, stok, tersedia),
+                    this::tanganiErrorTambahMenu);
         } catch (IllegalArgumentException ex) {
             tanganiErrorForm("Gagal menambahkan menu", ex);
-        } catch (IllegalStateException ex) {
-            tampilkanPesanForm("Gagal menyimpan ke database: " + ex.getMessage(), AlertBanner.Type.ERROR);
         }
     }
 
     private void onUbah() {
-        if (kodeTerpilih == null) {
+        if (!dapatMemulaiOperasi()) {
+            return;
+        }
+        if (kodeTerpilih == null || !detailLoaded) {
             tampilkanPesanForm("Pilih menu pada tabel sebelum menyimpan perubahan.", AlertBanner.Type.WARNING);
             return;
         }
@@ -519,35 +544,34 @@ public class PanelMenu extends JPanel {
             BigDecimal harga = parseHarga(txtHarga.getText());
             int stok = parseStok(txtStok.getText());
             boolean tersedia = OPSI_TERSEDIA.equals(cmbKetersediaan.getSelectedItem());
+            String kode = kodeTerpilih;
+            String nama = txtNama.getText();
+            int idKategori = kategori.getIdKategori();
 
-            menuService.ubahMenu(
-                    kodeTerpilih,
-                    txtNama.getText(),
-                    kategori.getIdKategori(),
-                    harga,
-                    stok,
-                    tersedia);
-
-            muatData();
-            bersihkanForm();
-            tampilkanPesanForm("Perubahan menu berhasil disimpan.", AlertBanner.Type.SUCCESS);
+            jalankanMutasiMenu(
+                    "Menyimpan perubahan menu...",
+                    "Perubahan menu berhasil disimpan.",
+                    () -> menuService.ubahMenu(kode, nama, idKategori, harga, stok, tersedia),
+                    this::tanganiErrorUbahMenu);
         } catch (IllegalArgumentException ex) {
             tanganiErrorForm("Gagal memperbarui menu", ex);
-        } catch (IllegalStateException ex) {
-            tampilkanPesanForm("Gagal memperbarui data di database: " + ex.getMessage(), AlertBanner.Type.ERROR);
         }
     }
 
     private void onHapus() {
-        if (kodeTerpilih == null) {
+        if (!dapatMemulaiOperasi()) {
+            return;
+        }
+        if (kodeTerpilih == null || !detailLoaded) {
             tampilkanPesanForm("Pilih menu yang ingin dihapus.", AlertBanner.Type.WARNING);
             return;
         }
 
+        String kode = kodeTerpilih;
         String namaMenu = txtNama.getText().trim();
         String judul = namaMenu.isEmpty()
-                ? "Hapus menu " + kodeTerpilih + "?"
-                : "Hapus " + namaMenu + " (" + kodeTerpilih + ")?";
+                ? "Hapus menu " + kode + "?"
+                : "Hapus " + namaMenu + " (" + kode + ")?";
 
         boolean dikonfirmasi = AppDialog.showConfirmDanger(
                 this,
@@ -561,69 +585,47 @@ public class PanelMenu extends JPanel {
             return;
         }
 
-        try {
-            menuService.hapusMenu(kodeTerpilih);
-            muatData();
-            bersihkanForm();
-            tampilkanPesanForm("Menu berhasil dihapus.", AlertBanner.Type.SUCCESS);
-        } catch (IllegalArgumentException ex) {
-            if (ex.getMessage() != null
-                    && ex.getMessage().toLowerCase(Locale.ROOT).contains("digunakan dalam pesanan")) {
-                AppDialog.showError(
-                        this,
-                        "Menu tidak dapat dihapus",
-                        "Riwayat transaksi terikat",
-                        ex.getMessage(),
-                        "Pertahankan menu ini atau ubah ketersediaannya menjadi Tidak tersedia.",
-                        "Kembali ke data menu");
-            } else {
-                tampilkanPesanForm(ex.getMessage(), AlertBanner.Type.ERROR);
-            }
-        } catch (IllegalStateException ex) {
-            tampilkanPesanForm("Gagal menghapus menu dari database: " + ex.getMessage(), AlertBanner.Type.ERROR);
-        }
+        jalankanMutasiMenu(
+                "Menghapus menu...",
+                "Menu berhasil dihapus.",
+                () -> menuService.hapusMenu(kode),
+                this::tanganiErrorHapusMenu);
     }
 
     private void onPilihBaris() {
+        if (sedangMemperbaruiTabel || mutationInProgress || initialLoadWorker != null) {
+            return;
+        }
+
         int baris = tabelMenu.getSelectedRow();
         if (baris < 0) {
+            invalidasiDetail();
+            kodeTerpilih = null;
+            detailLoaded = false;
+            kosongkanFieldDetail();
+            perbaruiKontrol();
             return;
         }
 
         int modelRow = tabelMenu.convertRowIndexToModel(baris);
         String kode = modelTabel.getValueAt(modelRow, COL_KODE).toString();
-
-        try {
-            MenuItem menu = menuService.cariKode(kode);
-            if (menu == null) {
-                return;
-            }
-
-            resetValidasiField();
-            sembunyikanPesanForm();
-
-            kodeTerpilih = menu.getKodeMenu();
-            txtKode.setText(menu.getKodeMenu());
-            txtNama.setText(menu.getNama());
-            txtHarga.setText(menu.getHarga().stripTrailingZeros().toPlainString());
-            txtStok.setText(String.valueOf(menu.getStok()));
-            cmbKetersediaan.setSelectedItem(menu.isTersedia() ? OPSI_TERSEDIA : OPSI_TIDAK_TERSEDIA);
-            pilihKategori(menu.getKategori());
-
-            perbaruiModeForm(true);
-        } catch (IllegalStateException ex) {
-            tampilkanPesanForm("Gagal memuat detail menu: " + ex.getMessage(), AlertBanner.Type.ERROR);
-        }
+        muatDetailMenu(kode);
     }
 
     private void onKelolaKategori() {
+        if (!dapatMemulaiOperasi()) {
+            return;
+        }
+
+        filterDebounceTimer.stop();
+        invalidasiPencarian(false);
+        invalidasiDetail();
         DialogKategori dialog = new DialogKategori(
                 SwingUtilities.getWindowAncestor(this),
                 kategoriService);
         dialog.setVisible(true);
 
-        muatKategoriCombo();
-        muatData();
+        muatAwalAsync();
     }
 
     private void pilihKategori(KategoriMenu kategori) {
@@ -640,7 +642,9 @@ public class PanelMenu extends JPanel {
     }
 
     private void bersihkanForm() {
+        invalidasiDetail();
         kodeTerpilih = null;
+        detailLoaded = false;
         txtKode.setText("");
         txtNama.setText("");
         txtHarga.setText("");
@@ -654,19 +658,40 @@ public class PanelMenu extends JPanel {
         }
 
         resetValidasiField();
-        tabelMenu.clearSelection();
+        sedangMemperbaruiTabel = true;
+        try {
+            tabelMenu.clearSelection();
+        } finally {
+            sedangMemperbaruiTabel = false;
+        }
         perbaruiModeForm(false);
     }
 
     private void perbaruiModeForm(boolean modeEdit) {
+        boolean exclusiveBusy = !initialLoadComplete || initialLoadWorker != null || mutationInProgress;
+        boolean searchBusy = searchPending || searchWorker != null;
+        boolean detailBusy = detailWorker != null;
+        boolean formEnabled = !exclusiveBusy
+                && !searchBusy
+                && !detailBusy
+                && (kodeTerpilih == null || detailLoaded);
+
         txtKode.setEditable(!modeEdit);
-        btnTambah.setEnabled(!modeEdit);
+        txtKode.setEnabled(formEnabled);
+        txtNama.setEnabled(formEnabled);
+        cmbKategori.setEnabled(formEnabled);
+        txtHarga.setEnabled(formEnabled);
+        txtStok.setEnabled(formEnabled);
+        cmbKetersediaan.setEnabled(formEnabled);
+
+        btnTambah.setEnabled(formEnabled && !modeEdit);
         btnTambah.setVariant(modeEdit ? ActionButton.Variant.SECONDARY : ActionButton.Variant.PRIMARY);
 
-        btnSimpan.setEnabled(modeEdit);
+        btnSimpan.setEnabled(formEnabled && modeEdit && detailLoaded);
         btnSimpan.setVariant(modeEdit ? ActionButton.Variant.PRIMARY : ActionButton.Variant.SECONDARY);
 
-        btnHapus.setEnabled(modeEdit);
+        btnHapus.setEnabled(formEnabled && modeEdit && detailLoaded);
+        btnReset.setEnabled(!exclusiveBusy && !searchBusy && !detailBusy);
     }
 
     private BigDecimal parseHarga(String rawHarga) {
@@ -751,77 +776,491 @@ public class PanelMenu extends JPanel {
     }
 
     public void muatData() {
-        try {
-            String kataKunci = txtCari.getText().trim();
-            List<MenuItem> hasilCari = menuService.cariMenu(kataKunci);
-            KategoriMenu filterKategori = ambilFilterKategori();
+        if (!initialLoadComplete || initialLoadWorker != null || mutationInProgress) {
+            return;
+        }
 
-            List<MenuItem> hasilTampil = new ArrayList<>();
-            int jumlahHabis = 0;
-            for (MenuItem menu : hasilCari) {
-                if (filterKategori != null
-                        && (menu.getKategori() == null
-                                || menu.getKategori().getIdKategori() != filterKategori.getIdKategori())) {
-                    continue;
+        filterDebounceTimer.stop();
+        mulaiPencarian();
+    }
+
+    private void muatUlangSemua() {
+        muatAwalAsync();
+    }
+
+    private void muatAwalAsync() {
+        if (initialLoadWorker != null || mutationInProgress) {
+            return;
+        }
+
+        String kodeDetailSebelumnya = kodeTerpilih;
+
+        filterDebounceTimer.stop();
+        invalidasiPencarian(false);
+        invalidasiDetail();
+
+        detailLoaded = false;
+        if (kodeDetailSebelumnya != null) {
+            kosongkanFieldDetail();
+            tampilkanPesanForm(
+                    "Memuat ulang detail menu...",
+                    AlertBanner.Type.WARNING);
+        }
+
+        String kataKunci = txtCari.getText().trim();
+        initialLoadComplete = false;
+        perbaruiKontrol();
+        statePanel.showLoading("Memuat data menu dan kategori...", null);
+        listCardLayout.show(listCardArea, CARD_STATE);
+
+        SwingWorker<InitialMenuData, Void> worker = new SwingWorker<>() {
+            @Override
+            protected InitialMenuData doInBackground() {
+                List<KategoriMenu> kategori = kategoriService.semuaKategori();
+                List<MenuItem> menu = menuService.cariMenu(kataKunci);
+                return new InitialMenuData(kategori, menu);
+            }
+
+            @Override
+            protected void done() {
+                boolean dataBerhasil = false;
+
+                try {
+                    if (initialLoadWorker != this) {
+                        return;
+                    }
+                    InitialMenuData data = get();
+                    perbaruiComboKategori(data.kategori);
+                    tampilkanDataMenu(data.menu, kataKunci, ambilFilterKategori());
+                    dataBerhasil = true;
+                } catch (InterruptedException exception) {
+                    Thread.currentThread().interrupt();
+                    tampilkanErrorMuatMenu("Pemuatan data menu terinterupsi.");
+                } catch (ExecutionException exception) {
+                    Throwable cause = exception.getCause();
+                    tampilkanErrorMuatMenu(
+                            pesanError(cause));
+                } finally {
+                    if (initialLoadWorker == this) {
+                        initialLoadWorker = null;
+                        initialLoadComplete = true;
+                        perbaruiKontrol();
+
+                        if (dataBerhasil
+                                && kodeDetailSebelumnya != null
+                                && Objects.equals(kodeTerpilih, kodeDetailSebelumnya)
+                                && tabelMenu.getSelectedRow() >= 0) {
+                            muatDetailMenu(kodeDetailSebelumnya);
+                        }
+                    }
                 }
-                hasilTampil.add(menu);
-                if (menu.getStok() == 0 || !menu.isTersedia()) {
-                    jumlahHabis++;
+            }
+        };
+        initialLoadWorker = worker;
+        worker.execute();
+    }
+
+    private void mulaiPencarian() {
+        long requestId = ++searchRequestId;
+        batalkanWorkerPencarian();
+        invalidasiDetail();
+        searchPending = true;
+        String kataKunci = txtCari.getText().trim();
+        KategoriMenu filterKategori = ambilFilterKategori();
+        tampilkanLoadingPencarian();
+        perbaruiKontrol();
+
+        SwingWorker<List<MenuItem>, Void> worker = new SwingWorker<>() {
+            @Override
+            protected List<MenuItem> doInBackground() {
+                return menuService.cariMenu(kataKunci);
+            }
+
+            @Override
+            protected void done() {
+                try {
+                    if (!pencarianMasihAktif(requestId, this)) {
+                        return;
+                    }
+                    tampilkanDataMenu(get(), kataKunci, filterKategori);
+                } catch (InterruptedException exception) {
+                    Thread.currentThread().interrupt();
+                    if (pencarianMasihAktif(requestId, this)) {
+                        tampilkanErrorMuatMenu("Pencarian menu terinterupsi.");
+                    }
+                } catch (ExecutionException | CancellationException exception) {
+                    if (pencarianMasihAktif(requestId, this)) {
+                        tampilkanErrorMuatMenu(pesanError(
+                                exception instanceof ExecutionException
+                                        ? ((ExecutionException) exception).getCause()
+                                        : exception));
+                    }
+                } finally {
+                    if (pencarianMasihAktif(requestId, this)) {
+                        searchWorker = null;
+                        searchPending = false;
+                        perbaruiKontrol();
+                    }
+                }
+            }
+        };
+        searchWorker = worker;
+        worker.execute();
+    }
+
+    private void tampilkanLoadingPencarian() {
+        statePanel.showLoading("Mencari menu...", null);
+        listCardLayout.show(listCardArea, CARD_STATE);
+    }
+
+    private void invalidasiPencarian(boolean pending) {
+        searchRequestId++;
+        batalkanWorkerPencarian();
+        searchPending = pending;
+    }
+
+    private void batalkanWorkerPencarian() {
+        SwingWorker<List<MenuItem>, Void> worker = searchWorker;
+        searchWorker = null;
+        if (worker != null) {
+            worker.cancel(true);
+        }
+    }
+
+    private boolean pencarianMasihAktif(long requestId, SwingWorker<List<MenuItem>, Void> worker) {
+        return searchRequestId == requestId && searchWorker == worker;
+    }
+
+    private void muatDetailMenu(String kode) {
+        invalidasiDetail();
+        long requestId = detailRequestId;
+        kodeTerpilih = kode;
+        detailLoaded = false;
+        kosongkanFieldDetail();
+        tampilkanPesanForm("Memuat detail menu...", AlertBanner.Type.WARNING);
+
+        SwingWorker<MenuItem, Void> worker = new SwingWorker<>() {
+            @Override
+            protected MenuItem doInBackground() {
+                return menuService.cariKode(kode);
+            }
+
+            @Override
+            protected void done() {
+                try {
+                    if (!detailMasihAktif(requestId, kode, this)) {
+                        return;
+                    }
+                    MenuItem menu = get();
+                    if (menu == null) {
+                        tampilkanPesanForm(
+                                "Menu tidak ditemukan. Daftar menu mungkin sudah berubah.",
+                                AlertBanner.Type.ERROR);
+                        return;
+                    }
+
+                    resetValidasiField();
+                    sembunyikanPesanForm();
+                    isiFormDetail(menu);
+                    detailLoaded = true;
+                    perbaruiModeForm(true);
+                } catch (InterruptedException exception) {
+                    Thread.currentThread().interrupt();
+                    if (detailMasihAktif(requestId, kode, this)) {
+                        tampilkanPesanForm("Pemuatan detail menu terinterupsi.", AlertBanner.Type.ERROR);
+                    }
+                } catch (ExecutionException | CancellationException exception) {
+                    if (detailMasihAktif(requestId, kode, this)) {
+                        Throwable cause = exception instanceof ExecutionException
+                                ? ((ExecutionException) exception).getCause()
+                                : exception;
+                        tampilkanPesanForm(
+                                "Gagal memuat detail menu: " + pesanError(cause),
+                                AlertBanner.Type.ERROR);
+                    }
+                } finally {
+                    if (detailMasihAktif(requestId, kode, this)) {
+                        detailWorker = null;
+                        perbaruiKontrol();
+                    }
+                }
+            }
+        };
+        detailWorker = worker;
+        perbaruiKontrol();
+        worker.execute();
+    }
+
+    private void isiFormDetail(MenuItem menu) {
+        kodeTerpilih = menu.getKodeMenu();
+        txtKode.setText(menu.getKodeMenu());
+        txtNama.setText(menu.getNama());
+        txtHarga.setText(menu.getHarga().stripTrailingZeros().toPlainString());
+        txtStok.setText(String.valueOf(menu.getStok()));
+        cmbKetersediaan.setSelectedItem(menu.isTersedia() ? OPSI_TERSEDIA : OPSI_TIDAK_TERSEDIA);
+        pilihKategori(menu.getKategori());
+    }
+
+    private void kosongkanFieldDetail() {
+        txtKode.setText("");
+        txtNama.setText("");
+        txtHarga.setText("");
+        txtStok.setText("");
+        cmbKetersediaan.setSelectedIndex(0);
+    }
+
+    private void invalidasiDetail() {
+        detailRequestId++;
+        SwingWorker<MenuItem, Void> worker = detailWorker;
+        detailWorker = null;
+        if (worker != null) {
+            worker.cancel(true);
+        }
+    }
+
+    private boolean detailMasihAktif(
+            long requestId,
+            String kode,
+            SwingWorker<MenuItem, Void> worker) {
+        return detailRequestId == requestId
+                && detailWorker == worker
+                && Objects.equals(kodeTerpilih, kode);
+    }
+
+    private void jalankanMutasiMenu(
+            String pesanMemuat,
+            String pesanSukses,
+            Runnable operasi,
+            Consumer<Throwable> penanganError) {
+        if (!dapatMemulaiOperasi()) {
+            return;
+        }
+
+        filterDebounceTimer.stop();
+        invalidasiPencarian(false);
+        invalidasiDetail();
+        mutationInProgress = true;
+        String kataKunci = txtCari.getText().trim();
+        KategoriMenu filterKategori = ambilFilterKategori();
+        statePanel.showLoading(pesanMemuat, null);
+        listCardLayout.show(listCardArea, CARD_STATE);
+        perbaruiKontrol();
+
+        SwingWorker<MutationResult, Void> worker = new SwingWorker<>() {
+            @Override
+            protected MutationResult doInBackground() {
+                operasi.run();
+                try {
+                    return new MutationResult(menuService.cariMenu(kataKunci), null);
+                } catch (RuntimeException exception) {
+                    return new MutationResult(null, exception);
                 }
             }
 
-            modelTabel.setRowCount(0);
-            for (MenuItem menu : hasilTampil) {
-                tambahBaris(menu);
-            }
-
-            perbaruiRingkasan(hasilTampil.size(), jumlahHabis, !kataKunci.isEmpty() || filterKategori != null);
-
-            if (hasilTampil.isEmpty()) {
-                if (!kataKunci.isEmpty() || filterKategori != null) {
-                    statePanel.showEmpty(
-                            "Menu tidak ditemukan",
-                            "Ubah kata kunci pencarian atau pilih Semua kategori.");
-                } else {
-                    statePanel.showEmpty(
-                            "Belum ada data menu",
-                            "Tambahkan menu baru melalui formulir Data menu di sebelah kanan.");
+            @Override
+            protected void done() {
+                try {
+                    if (mutationWorker != this) {
+                        return;
+                    }
+                    MutationResult result = get();
+                    bersihkanForm();
+                    if (result.refreshError != null) {
+                        tampilkanErrorMuatMenu(
+                                "Operasi berhasil, tetapi daftar menu gagal diperbarui: "
+                                        + pesanError(result.refreshError));
+                        tampilkanPesanForm(
+                                pesanSukses + " Namun daftar menu tidak dapat diperbarui.",
+                                AlertBanner.Type.ERROR);
+                    } else {
+                        tampilkanDataMenu(result.menu, kataKunci, filterKategori);
+                        tampilkanPesanForm(pesanSukses, AlertBanner.Type.SUCCESS);
+                    }
+                } catch (InterruptedException exception) {
+                    Thread.currentThread().interrupt();
+                    pulihkanDaftarSetelahOperasiGagal();
+                    tampilkanPesanForm("Operasi menu terinterupsi.", AlertBanner.Type.ERROR);
+                } catch (ExecutionException | CancellationException exception) {
+                    if (mutationWorker == this) {
+                        Throwable cause = exception instanceof ExecutionException
+                                ? ((ExecutionException) exception).getCause()
+                                : exception;
+                        pulihkanDaftarSetelahOperasiGagal();
+                        penanganError.accept(cause);
+                    }
+                } finally {
+                    if (mutationWorker == this) {
+                        mutationWorker = null;
+                        mutationInProgress = false;
+                        perbaruiKontrol();
+                    }
                 }
-                listCardLayout.show(listCardArea, CARD_STATE);
-            } else {
-                listCardLayout.show(listCardArea, CARD_TABLE);
-                pulihkanSeleksiTabel();
             }
-        } catch (RuntimeException ex) {
-            modelTabel.setRowCount(0);
-            labelRingkasanMenu.setText("Gagal memuat data menu");
-            statePanel.showError(
-                    "Daftar menu tidak dapat dimuat",
-                    ex.getMessage(),
-                    this::muatUlangSemua);
+        };
+        mutationWorker = worker;
+        worker.execute();
+    }
+
+    private boolean dapatMemulaiOperasi() {
+        return initialLoadComplete
+                && initialLoadWorker == null
+                && !mutationInProgress
+                && !searchPending
+                && searchWorker == null
+                && detailWorker == null;
+    }
+
+    private void perbaruiKontrol() {
+        boolean exclusiveBusy = !initialLoadComplete || initialLoadWorker != null || mutationInProgress;
+        boolean searchBusy = searchPending || searchWorker != null;
+        boolean detailBusy = detailWorker != null;
+
+        txtCari.setEnabled(!exclusiveBusy);
+        cmbFilterKategori.setEnabled(!exclusiveBusy);
+        btnKelolaKategori.setEnabled(!exclusiveBusy && !searchBusy && !detailBusy);
+        tabelMenu.setEnabled(!exclusiveBusy && !searchBusy);
+        perbaruiModeForm(kodeTerpilih != null);
+    }
+
+    private void pulihkanDaftarSetelahOperasiGagal() {
+        if (modelTabel.getRowCount() > 0) {
+            listCardLayout.show(listCardArea, CARD_TABLE);
+        } else {
+            statePanel.showEmpty(
+                    "Belum ada data menu",
+                    "Tambahkan menu baru melalui formulir Data menu di sebelah kanan.");
             listCardLayout.show(listCardArea, CARD_STATE);
         }
     }
 
-    private void muatUlangSemua() {
-        muatKategoriCombo();
-        muatData();
+    private void tanganiErrorTambahMenu(Throwable error) {
+        if (error instanceof IllegalArgumentException) {
+            tanganiErrorForm("Gagal menambahkan menu", (IllegalArgumentException) error);
+        } else {
+            tampilkanPesanForm(
+                    "Gagal menyimpan ke database: " + pesanError(error),
+                    AlertBanner.Type.ERROR);
+        }
     }
 
-    private void pulihkanSeleksiTabel() {
-        if (kodeTerpilih == null) {
-            return;
+    private void tanganiErrorUbahMenu(Throwable error) {
+        if (error instanceof IllegalArgumentException) {
+            tanganiErrorForm("Gagal memperbarui menu", (IllegalArgumentException) error);
+        } else {
+            tampilkanPesanForm(
+                    "Gagal memperbarui data di database: " + pesanError(error),
+                    AlertBanner.Type.ERROR);
+        }
+    }
+
+    private void tanganiErrorHapusMenu(Throwable error) {
+        String pesan = pesanError(error);
+        if (error instanceof IllegalArgumentException
+                && pesan.toLowerCase(Locale.ROOT).contains("digunakan dalam pesanan")) {
+            AppDialog.showError(
+                    this,
+                    "Menu tidak dapat dihapus",
+                    "Riwayat transaksi terikat",
+                    pesan,
+                    "Pertahankan menu ini atau ubah ketersediaannya menjadi Tidak tersedia.",
+                    "Kembali ke data menu");
+        } else {
+            tampilkanPesanForm(pesan, AlertBanner.Type.ERROR);
+        }
+    }
+
+    private String pesanError(Throwable error) {
+        if (error == null || error.getMessage() == null || error.getMessage().isBlank()) {
+            return "Terjadi kesalahan yang tidak diketahui.";
+        }
+        return error.getMessage();
+    }
+
+    private void tampilkanDataMenu(
+            List<MenuItem> hasilCari,
+            String kataKunci,
+            KategoriMenu filterKategori) {
+        String kodeSebelumRefresh = kodeTerpilih;
+        List<MenuItem> hasilTampil = new ArrayList<>();
+        int jumlahHabis = 0;
+        for (MenuItem menu : hasilCari) {
+            if (filterKategori != null
+                    && (menu.getKategori() == null
+                            || menu.getKategori().getIdKategori() != filterKategori.getIdKategori())) {
+                continue;
+            }
+            hasilTampil.add(menu);
+            if (menu.getStok() == 0 || !menu.isTersedia()) {
+                jumlahHabis++;
+            }
+        }
+
+        sedangMemperbaruiTabel = true;
+        try {
+            tabelMenu.clearSelection();
+            modelTabel.setRowCount(0);
+            for (MenuItem menu : hasilTampil) {
+                tambahBaris(menu);
+            }
+        } finally {
+            sedangMemperbaruiTabel = false;
+        }
+
+        perbaruiRingkasan(hasilTampil.size(), jumlahHabis, !kataKunci.isEmpty() || filterKategori != null);
+
+        if (hasilTampil.isEmpty()) {
+            if (!kataKunci.isEmpty() || filterKategori != null) {
+                statePanel.showEmpty(
+                        "Menu tidak ditemukan",
+                        "Ubah kata kunci pencarian atau pilih Semua kategori.");
+            } else {
+                statePanel.showEmpty(
+                        "Belum ada data menu",
+                        "Tambahkan menu baru melalui formulir Data menu di sebelah kanan.");
+            }
+            listCardLayout.show(listCardArea, CARD_STATE);
+            bersihkanForm();
+        } else {
+            listCardLayout.show(listCardArea, CARD_TABLE);
+            if (kodeSebelumRefresh != null && !pulihkanSeleksiTabel(kodeSebelumRefresh)) {
+                bersihkanForm();
+            }
+        }
+    }
+
+    private void tampilkanErrorMuatMenu(String detail) {
+        sedangMemperbaruiTabel = true;
+        try {
+            tabelMenu.clearSelection();
+            modelTabel.setRowCount(0);
+        } finally {
+            sedangMemperbaruiTabel = false;
+        }
+        bersihkanForm();
+        labelRingkasanMenu.setText("Gagal memuat data menu");
+        statePanel.showError(
+                "Daftar menu tidak dapat dimuat",
+                detail,
+                this::muatUlangSemua);
+        listCardLayout.show(listCardArea, CARD_STATE);
+    }
+
+    private boolean pulihkanSeleksiTabel(String kode) {
+        if (kode == null) {
+            return false;
         }
         for (int i = 0; i < modelTabel.getRowCount(); i++) {
             Object val = modelTabel.getValueAt(i, COL_KODE);
-            if (val != null && kodeTerpilih.equalsIgnoreCase(val.toString())) {
+            if (val != null && kode.equalsIgnoreCase(val.toString())) {
                 int viewRow = tabelMenu.convertRowIndexToView(i);
                 if (viewRow >= 0) {
                     tabelMenu.setRowSelectionInterval(viewRow, viewRow);
+                    return true;
                 }
-                return;
+                return false;
             }
         }
+        return false;
     }
 
     private KategoriMenu ambilFilterKategori() {
@@ -858,7 +1297,7 @@ public class PanelMenu extends JPanel {
         });
     }
 
-    private void muatKategoriCombo() {
+    private void perbaruiComboKategori(List<KategoriMenu> daftarKategori) {
         sedangMemuatCombo = true;
         try {
             Integer idFormTerpilih = null;
@@ -877,14 +1316,11 @@ public class PanelMenu extends JPanel {
             cmbFilterKategori.removeAllItems();
             cmbFilterKategori.addItem(OPSI_SEMUA_KATEGORI);
 
-            List<KategoriMenu> daftarKategori = kategoriService.semuaKategori();
             KategoriMenu formTerpilihObj = null;
             KategoriMenu filterTerpilihObj = null;
-
             for (KategoriMenu kategori : daftarKategori) {
                 cmbKategori.addItem(kategori);
                 cmbFilterKategori.addItem(kategori);
-
                 if (idFormTerpilih != null && kategori.getIdKategori() == idFormTerpilih) {
                     formTerpilihObj = kategori;
                 }
@@ -904,10 +1340,32 @@ public class PanelMenu extends JPanel {
             } else {
                 cmbFilterKategori.setSelectedIndex(0);
             }
-        } catch (RuntimeException ex) {
-            tampilkanPesanForm("Gagal memuat daftar kategori: " + ex.getMessage(), AlertBanner.Type.ERROR);
         } finally {
             sedangMemuatCombo = false;
+        }
+    }
+
+    public boolean isInitialLoadComplete() {
+        return initialLoadComplete;
+    }
+
+    private static final class InitialMenuData {
+        private final List<KategoriMenu> kategori;
+        private final List<MenuItem> menu;
+
+        private InitialMenuData(List<KategoriMenu> kategori, List<MenuItem> menu) {
+            this.kategori = kategori;
+            this.menu = menu;
+        }
+    }
+
+    private static final class MutationResult {
+        private final List<MenuItem> menu;
+        private final RuntimeException refreshError;
+
+        private MutationResult(List<MenuItem> menu, RuntimeException refreshError) {
+            this.menu = menu;
+            this.refreshError = refreshError;
         }
     }
 
