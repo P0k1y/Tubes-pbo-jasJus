@@ -191,11 +191,18 @@ class ShellContainerTest {
                 assertInstanceOf(CardLayout.class, frame.getRootPanel().getLayout());
                 assertEquals(ResJusTheme.FRAME_MIN_SIZE, frame.getMinimumSize());
 
+                assertEquals(MainFrame.ROOT_LOGIN, frame.getCurrentRootKey());
+                assertFalse(frame.isWorkspaceAccessGranted());
+                assertThrows(
+                        IllegalStateException.class,
+                        () -> frame.showRootView(MainFrame.ROOT_WORKSPACE));
+
                 JPanel customView = new JPanel();
                 frame.addRootView("CUSTOM", customView);
                 frame.showRootView("CUSTOM");
                 assertTrue(customView.isVisible());
 
+                frame.setWorkspaceAccessGranted(true);
                 frame.showRootView(MainFrame.ROOT_WORKSPACE);
                 assertTrue(frame.getWorkspacePanel().isVisible());
 

@@ -17,6 +17,7 @@ import java.util.Date;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.concurrent.ExecutionException;
 
 import javax.swing.BorderFactory;
 import javax.swing.Box;
@@ -26,6 +27,7 @@ import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JSpinner;
 import javax.swing.SpinnerDateModel;
+import javax.swing.SwingWorker;
 import javax.swing.table.DefaultTableModel;
 import javax.swing.table.TableColumnModel;
 
@@ -90,6 +92,7 @@ public class PanelLaporan extends JPanel {
 
     private ActionButton btnTerapkanFilter;
     private ActionButton btnMuatUlang;
+    private SwingWorker<ReportData, Void> loadWorker;
 
     private final DateTimeFormatter formatTanggal = DateTimeFormatter.ofPattern("dd-MM-yyyy HH:mm");
     private final DateTimeFormatter formatRentang = DateTimeFormatter.ofPattern(
@@ -431,52 +434,129 @@ public class PanelLaporan extends JPanel {
     }
 
     public void muatLaporan() {
+        if (loadWorker != null) {
+            return;
+        }
+
         sembunyikanBanner();
 
+        LocalDate awal;
+        LocalDate akhir;
         try {
-            LocalDate awal = ambilTanggal(tanggalAwal);
-            LocalDate akhir = ambilTanggal(tanggalAkhir);
-
-            List<LaporanTransaksi> transaksi = laporanService.semuaTransaksi(awal, akhir);
-            BigDecimal pendapatan = laporanService.totalPendapatan(awal, akhir);
-            List<MenuTerlaris> menu = laporanService.menuTerlaris(awal, akhir);
-
-            labelRentangTransaksi.setText(
-                    awal.format(formatRentang) + " \u2013 " + akhir.format(formatRentang)
-                            + " \u00B7 Mengacu waktu bayar");
-
-            tampilkanTransaksi(transaksi);
-            tampilkanPendapatan(pendapatan, hitungJumlahLunas(transaksi));
-            tampilkanMenuTerlaris(menu);
-
-            labelStatus.setText(
-                    "Laporan berhasil dimuat \u00B7 "
-                            + transaksi.size() + " transaksi \u00B7 "
-                            + menu.size() + " menu terlaris");
-
+            awal = ambilTanggal(tanggalAwal);
+            akhir = ambilTanggal(tanggalAkhir);
         } catch (IllegalArgumentException e) {
             tampilkanBanner(e.getMessage(), AlertBanner.Type.WARNING);
             labelStatus.setText("Filter tanggal tidak valid: " + e.getMessage());
+            return;
+        }
+        if (awal.isAfter(akhir)) {
+            String message = "Tanggal awal tidak boleh melewati tanggal akhir.";
+            tampilkanBanner(message, AlertBanner.Type.WARNING);
+            labelStatus.setText("Filter tanggal tidak valid: " + message);
+            return;
+        }
 
-        } catch (IllegalStateException e) {
-            bersihkanDataLaporan();
-            tampilkanBanner(
-                    "Gagal memuat laporan dari database. Periksa koneksi MySQL lalu coba lagi.",
-                    AlertBanner.Type.ERROR);
+        aturStatusMemuat(true);
+        LocalDate tanggalAwalLaporan = awal;
+        LocalDate tanggalAkhirLaporan = akhir;
+        loadWorker = new SwingWorker<>() {
+            @Override
+            protected ReportData doInBackground() {
+                List<LaporanTransaksi> transaksi =
+                        laporanService.semuaTransaksi(tanggalAwalLaporan, tanggalAkhirLaporan);
+                BigDecimal pendapatan =
+                        laporanService.totalPendapatan(tanggalAwalLaporan, tanggalAkhirLaporan);
+                List<MenuTerlaris> menu =
+                        laporanService.menuTerlaris(tanggalAwalLaporan, tanggalAkhirLaporan);
+                return new ReportData(transaksi, pendapatan, menu);
+            }
 
-            stateTransaksi.showError(
-                    "Riwayat transaksi tidak dapat dimuat",
-                    e.getMessage(),
-                    this::muatLaporan);
+            @Override
+            protected void done() {
+                loadWorker = null;
+                aturStatusMemuat(false);
+                try {
+                    tampilkanLaporan(get(), tanggalAwalLaporan, tanggalAkhirLaporan);
+                } catch (InterruptedException exception) {
+                    Thread.currentThread().interrupt();
+                    tampilkanErrorLaporan("Pemuatan laporan terinterupsi.");
+                } catch (ExecutionException exception) {
+                    Throwable cause = exception.getCause();
+                    tampilkanErrorLaporan(
+                            cause == null ? "Pemuatan laporan gagal." : cause.getMessage());
+                }
+            }
+        };
+        loadWorker.execute();
+    }
+
+    private void aturStatusMemuat(boolean memuat) {
+        btnTerapkanFilter.setEnabled(!memuat);
+        btnMuatUlang.setEnabled(!memuat);
+        tanggalAwal.setEnabled(!memuat);
+        tanggalAkhir.setEnabled(!memuat);
+        if (memuat) {
+            labelStatus.setText("Memuat laporan...");
+            stateTransaksi.showLoading(null, null);
             transaksiCardLayout.show(transaksiCardArea, CARD_STATE);
-
-            stateMenuTerlaris.showError(
-                    "Menu terlaris tidak dapat dimuat",
-                    e.getMessage(),
-                    this::muatLaporan);
+            stateMenuTerlaris.showLoading(null, null);
             menuCardLayout.show(menuCardArea, CARD_STATE);
+        }
+    }
 
-            labelStatus.setText("Gagal memuat laporan. Periksa koneksi database.");
+    private void tampilkanLaporan(ReportData data, LocalDate awal, LocalDate akhir) {
+        labelRentangTransaksi.setText(
+                awal.format(formatRentang) + " \u2013 " + akhir.format(formatRentang)
+                        + " \u00B7 Mengacu waktu bayar");
+
+        tampilkanTransaksi(data.transaksi);
+        tampilkanPendapatan(data.pendapatan, hitungJumlahLunas(data.transaksi));
+        tampilkanMenuTerlaris(data.menu);
+
+        labelStatus.setText(
+                "Laporan berhasil dimuat \u00B7 "
+                        + data.transaksi.size() + " transaksi \u00B7 "
+                        + data.menu.size() + " menu terlaris");
+    }
+
+    private void tampilkanErrorLaporan(String detail) {
+        bersihkanDataLaporan();
+        tampilkanBanner(
+                "Gagal memuat laporan dari database. Periksa koneksi MySQL lalu coba lagi.",
+                AlertBanner.Type.ERROR);
+
+        stateTransaksi.showError(
+                "Riwayat transaksi tidak dapat dimuat",
+                detail,
+                this::muatLaporan);
+        transaksiCardLayout.show(transaksiCardArea, CARD_STATE);
+
+        stateMenuTerlaris.showError(
+                "Menu terlaris tidak dapat dimuat",
+                detail,
+                this::muatLaporan);
+        menuCardLayout.show(menuCardArea, CARD_STATE);
+
+        labelStatus.setText("Gagal memuat laporan. Periksa koneksi database.");
+    }
+
+    public boolean isLoadingData() {
+        return loadWorker != null;
+    }
+
+    private static final class ReportData {
+        private final List<LaporanTransaksi> transaksi;
+        private final BigDecimal pendapatan;
+        private final List<MenuTerlaris> menu;
+
+        private ReportData(
+                List<LaporanTransaksi> transaksi,
+                BigDecimal pendapatan,
+                List<MenuTerlaris> menu) {
+            this.transaksi = transaksi;
+            this.pendapatan = pendapatan;
+            this.menu = menu;
         }
     }
 
