@@ -12,17 +12,9 @@ import javax.swing.JPasswordField;
 import javax.swing.JTextField;
 import javax.swing.SwingUtilities;
 
+import id.pbo.resjus.config.DbConnection;
+import id.pbo.resjus.gui.LoginWorkspaceController;
 import id.pbo.resjus.gui.MainFrame;
-import id.pbo.resjus.gui.PanelLaporan;
-import id.pbo.resjus.gui.PanelMenu;
-import id.pbo.resjus.gui.PanelPembayaran;
-import id.pbo.resjus.model.Admin;
-import id.pbo.resjus.model.DetailPesanan;
-import id.pbo.resjus.model.Kasir;
-import id.pbo.resjus.model.MenuItem;
-import id.pbo.resjus.model.Pengguna;
-import id.pbo.resjus.model.Pesanan;
-import id.pbo.resjus.model.TipePesanan;
 import id.pbo.resjus.repository.KategoriRepository;
 import id.pbo.resjus.repository.KategoriRepositoryDatabase;
 import id.pbo.resjus.repository.KoneksiDatabase;
@@ -30,8 +22,6 @@ import id.pbo.resjus.repository.LaporanRepository;
 import id.pbo.resjus.repository.LaporanRepositoryDatabase;
 import id.pbo.resjus.repository.MenuRepository;
 import id.pbo.resjus.repository.MenuRepositoryDatabase;
-import id.pbo.resjus.repository.PembayaranRepository;
-import id.pbo.resjus.repository.PembayaranRepositoryDatabase;
 import id.pbo.resjus.repository.PenggunaRepository;
 import id.pbo.resjus.repository.PenggunaRepositoryJdbc;
 import id.pbo.resjus.service.LaporanService;
@@ -57,76 +47,16 @@ public class Main {
             KategoriRepository kategoriRepository = new KategoriRepositoryDatabase();
             LaporanRepository laporanRepository = new LaporanRepositoryDatabase();
             LaporanService laporanService = new LaporanService(laporanRepository);
-            PembayaranRepository pembayaranRepository =
-                    new PembayaranRepositoryDatabase(new KoneksiDatabase());
-            PembayaranService pembayaranService =
-                    new PembayaranService(pembayaranRepository);
+            PenggunaRepository penggunaRepository =
+                    new PenggunaRepositoryJdbc(DbConnection::getConnection);
 
-            // Merangkai jendela utama dan ruang kerja sesuai peran pengguna login.
             MainFrame frame = new MainFrame("ResJus - POS Desktop");
-            frame.setUserDisplay(penggunaAktif.getNama() + " (" + penggunaAktif.getPeran() + ")");
-
-            String halamanAwal = null;
-
-            if (penggunaAktif instanceof Admin) {
-                PanelMenu panelMenu = new PanelMenu(menuRepository, kategoriRepository);
-                frame.registerWorkspacePage(
-                        "menu",
-                        "Menu",
-                        "Ruang kerja / Menu",
-                        "DATA MASTER / POS DESKTOP",
-                        "Kelola menu",
-                        "Cari, tambah, ubah, dan hapus menu. Kelola kategori dari tempat yang sama.",
-                        "Validasi: harga > Rp0, stok >= 0, dan kode tidak boleh dipakai ulang.",
-                        panelMenu);
-                halamanAwal = "menu";
-            }
-
-            if (penggunaAktif instanceof Kasir kasirAktif) {
-                Pesanan pesananPembayaran = buatPesananPembayaran(menuRepository, kasirAktif);
-                PanelPembayaran panelPembayaran =
-                        new PanelPembayaran(pembayaranService, pesananPembayaran);
-                frame.registerWorkspacePage(
-                        "pembayaran",
-                        "Pembayaran",
-                        "Ruang kerja / Pembayaran",
-                        "KASIR / POS DESKTOP",
-                        "Pembayaran pesanan",
-                        "Bayar tunai atau konfirmasi pembayaran non-tunai secara manual.",
-                        "Tersimpan langsung ke MySQL tanpa payment gateway.",
-                        panelPembayaran);
-                if (halamanAwal == null) {
-                    halamanAwal = "pembayaran";
-                }
-            }
-
-            if (penggunaAktif instanceof Admin || penggunaAktif instanceof Kasir) {
-                PanelLaporan panelLaporan = new PanelLaporan(laporanService);
-                frame.registerWorkspacePage(
-                        "laporan",
-                        "Laporan",
-                        "Ruang kerja / Laporan",
-                        "LAPORAN / POS DESKTOP",
-                        "Laporan penjualan",
-                        "Lihat riwayat, pendapatan LUNAS, dan menu terlaris berdasarkan waktu bayar.",
-                        "Ringkasan hanya menghitung pembayaran berstatus LUNAS.",
-                        panelLaporan);
-                if (halamanAwal == null) {
-                    halamanAwal = "laporan";
-                }
-            }
-
-            if (halamanAwal == null) {
-                JOptionPane.showMessageDialog(
-                        null,
-                        "Halaman untuk peran " + penggunaAktif.getPeran()
-                                + " belum tersedia pada cabang ini.",
-                        "Informasi Peran",
-                        JOptionPane.INFORMATION_MESSAGE);
-                return;
-            }
-
-            frame.showWorkspacePage(halamanAwal);
+            new LoginWorkspaceController(
+                    frame,
+                    penggunaRepository,
+                    menuRepository,
+                    kategoriRepository,
+                    laporanService);
             frame.setVisible(true);
 
         } catch (RuntimeException ex) {
