@@ -6,12 +6,15 @@ import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
 import java.util.stream.Collectors;
 
 import javax.swing.Box;
 import javax.swing.BoxLayout;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
+import javax.swing.SwingWorker;
 import javax.swing.table.DefaultTableModel;
 
 import id.pbo.resjus.gui.component.ActionButton;
@@ -19,6 +22,7 @@ import id.pbo.resjus.gui.component.AlertBanner;
 import id.pbo.resjus.gui.component.RoundedPanel;
 import id.pbo.resjus.gui.component.StyledTable;
 import id.pbo.resjus.gui.theme.ResJusTheme;
+import id.pbo.resjus.model.Kasir;
 import id.pbo.resjus.model.Koki;
 import id.pbo.resjus.model.Pengguna;
 import id.pbo.resjus.model.Pesanan;
@@ -27,8 +31,9 @@ import id.pbo.resjus.service.AntreanService;
 
 /**
  * Layar Antrean Dapur: menampilkan pesanan berstatus DIPROSES dan SIAP.
- * - Koki menandai DIPROSES -> SIAP.
- * - Kasir menyerahkan pesanan SIAP -> SELESAI.
+ * - Hanya Koki aktif yang dapat menandai DIPROSES -> SIAP.
+ * - Hanya Kasir aktif yang dapat menyerahkan pesanan SIAP -> SELESAI.
+ * Seluruh operasi database berjalan melalui {@link SwingWorker} agar tidak memblokir EDT.
  */
 public class PanelAntrean extends JPanel {
     private static final DateTimeFormatter FORMAT_WAKTU = DateTimeFormatter.ofPattern("dd-MM-yyyy HH:mm");
@@ -36,22 +41,22 @@ public class PanelAntrean extends JPanel {
     private final AntreanService antreanService;
     private Pengguna penggunaAktif;
     private List<Pesanan> daftarAktif = new ArrayList<>();
+    private boolean sedangMemproses = false;
+    private volatile CountDownLatch workerLatch;
 
     private AlertBanner banner;
     private JLabel lblRingkasan;
     private DefaultTableModel modelTabel;
     private StyledTable tabelAntrean;
+    private ActionButton btnRefresh;
     private ActionButton btnSiap;
     private ActionButton btnSerahkan;
-
-    public PanelAntrean(AntreanService antreanService) {
-        this(antreanService, null);
-    }
 
     public PanelAntrean(AntreanService antreanService, Pengguna penggunaAktif) {
         this.antreanService = Objects.requireNonNull(
                 antreanService, "AntreanService tidak boleh null.");
-        this.penggunaAktif = penggunaAktif;
+        this.penggunaAktif = Objects.requireNonNull(
+                penggunaAktif, "Pengguna aktif tidak boleh null.");
 
         setLayout(new BorderLayout());
         setBackground(ResJusTheme.WORKSPACE_BG);
@@ -60,14 +65,14 @@ public class PanelAntrean extends JPanel {
     }
 
     public void setPenggunaAktif(Pengguna penggunaAktif) {
-        this.penggunaAktif = penggunaAktif;
+        this.penggunaAktif = Objects.requireNonNull(
+                penggunaAktif, "Pengguna aktif tidak boleh null.");
         perbaruiStatusTombol();
     }
 
     private void buildComponents() {
         RoundedPanel card = RoundedPanel.createCard(new BorderLayout(0, ResJusTheme.SPACE_12));
 
-        // Header
         JPanel top = new JPanel();
         top.setOpaque(false);
         top.setLayout(new BoxLayout(top, BoxLayout.Y_AXIS));
@@ -88,7 +93,7 @@ public class PanelAntrean extends JPanel {
         titleBox.add(judul);
         titleBox.add(lblRingkasan);
 
-        ActionButton btnRefresh = new ActionButton("Muat Ulang", ActionButton.Variant.SECONDARY);
+        btnRefresh = new ActionButton("Muat Ulang", ActionButton.Variant.SECONDARY);
         btnRefresh.addActionListener(e -> muatData());
 
         headerBar.add(titleBox, BorderLayout.WEST);
@@ -103,7 +108,6 @@ public class PanelAntrean extends JPanel {
 
         card.add(top, BorderLayout.NORTH);
 
-        // Tabel antrean
         modelTabel = new DefaultTableModel(
                 new String[]{"Antrean", "Tipe", "Meja", "Rincian Pesanan", "Waktu Pesan", "Status"}, 0) {
             @Override
@@ -121,7 +125,6 @@ public class PanelAntrean extends JPanel {
         });
         card.add(tabelAntrean.wrapInScrollPane(), BorderLayout.CENTER);
 
-        // Tombol aksi
         JPanel footer = new JPanel(new FlowLayout(FlowLayout.RIGHT, ResJusTheme.SPACE_8, 0));
         footer.setOpaque(false);
 
@@ -136,45 +139,33 @@ public class PanelAntrean extends JPanel {
         card.add(footer, BorderLayout.SOUTH);
 
         add(card, BorderLayout.CENTER);
+        perbaruiStatusTombol();
     }
 
     public void muatData() {
-        try {
-            daftarAktif = new ArrayList<>(antreanService.daftarAntrean());
-            modelTabel.setRowCount(0);
-
-            long jumlahDiproses = 0;
-            long jumlahSiap = 0;
-
-            for (Pesanan p : daftarAktif) {
-                if (p.getStatus() == StatusPesanan.DIPROSES) {
-                    jumlahDiproses++;
-                } else if (p.getStatus() == StatusPesanan.SIAP) {
-                    jumlahSiap++;
-                }
-
-                String rincian = p.getDetail().stream()
-                        .map(d -> d.getJumlah() + "x " + d.getMenu().getNama())
-                        .collect(Collectors.joining(", "));
-                String nomorAntrean = p.getNomorAntrean() == null
-                        ? "-"
-                        : "#" + p.getNomorAntrean();
-
-                modelTabel.addRow(new Object[]{
-                        nomorAntrean,
-                        p.getTipe().name(),
-                        p.getNomorMeja() == null ? "-" : p.getNomorMeja(),
-                        rincian,
-                        p.getWaktuPesan().format(FORMAT_WAKTU),
-                        p.getStatus().name()
-                });
+        aturSedangMemproses(true);
+        SwingWorker<List<Pesanan>, Void> worker = new SwingWorker<>() {
+            @Override
+            protected List<Pesanan> doInBackground() {
+                return antreanService.daftarAntrean();
             }
 
-            lblRingkasan.setText("DIPROSES: " + jumlahDiproses + " · SIAP: " + jumlahSiap);
-            perbaruiStatusTombol();
-        } catch (RuntimeException e) {
-            tampilError("Gagal memuat antrean: " + e.getMessage());
-        }
+            @Override
+            protected void done() {
+                try {
+                    terapkanDaftar(get());
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    tampilError("Pemuatan antrean dibatalkan.");
+                } catch (ExecutionException e) {
+                    tampilError("Gagal memuat antrean: " + pesanAkar(e));
+                } finally {
+                    aturSedangMemproses(false);
+                    tandaiWorkerSelesai();
+                }
+            }
+        };
+        jalankanWorker(worker);
     }
 
     public void onTandaiSiap() {
@@ -183,14 +174,32 @@ public class PanelAntrean extends JPanel {
             tampilError("Pilih pesanan yang ingin ditandai SIAP.");
             return;
         }
-        try {
-            Koki koki = penggunaAktif instanceof Koki k ? k : null;
-            antreanService.tandaiSiap(terpilih, koki);
-            muatData();
-            tampilSukses("Pesanan #" + terpilih.getNomorAntrean() + " ditandai SIAP.");
-        } catch (RuntimeException e) {
-            tampilError("Gagal menandai siap: " + e.getMessage());
-        }
+        Pengguna pelaku = penggunaAktif;
+        aturSedangMemproses(true);
+        SwingWorker<List<Pesanan>, Void> worker = new SwingWorker<>() {
+            @Override
+            protected List<Pesanan> doInBackground() {
+                antreanService.tandaiSiap(terpilih, pelaku);
+                return antreanService.daftarAntrean();
+            }
+
+            @Override
+            protected void done() {
+                try {
+                    terapkanDaftar(get());
+                    tampilSukses("Pesanan #" + terpilih.getNomorAntrean() + " ditandai SIAP.");
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    tampilError("Pembaruan status dibatalkan.");
+                } catch (ExecutionException e) {
+                    tampilError("Gagal menandai siap: " + pesanAkar(e));
+                } finally {
+                    aturSedangMemproses(false);
+                    tandaiWorkerSelesai();
+                }
+            }
+        };
+        jalankanWorker(worker);
     }
 
     public void onSerahkan() {
@@ -199,13 +208,67 @@ public class PanelAntrean extends JPanel {
             tampilError("Pilih pesanan yang ingin diserahkan.");
             return;
         }
-        try {
-            antreanService.serahkanPesanan(terpilih);
-            muatData();
-            tampilSukses("Pesanan #" + terpilih.getNomorAntrean() + " telah diserahkan (SELESAI).");
-        } catch (RuntimeException e) {
-            tampilError("Gagal menyerahkan pesanan: " + e.getMessage());
+        Pengguna pelaku = penggunaAktif;
+        aturSedangMemproses(true);
+        SwingWorker<List<Pesanan>, Void> worker = new SwingWorker<>() {
+            @Override
+            protected List<Pesanan> doInBackground() {
+                antreanService.serahkanPesanan(terpilih, pelaku);
+                return antreanService.daftarAntrean();
+            }
+
+            @Override
+            protected void done() {
+                try {
+                    terapkanDaftar(get());
+                    tampilSukses("Pesanan #" + terpilih.getNomorAntrean()
+                            + " telah diserahkan (SELESAI).");
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    tampilError("Pembaruan status dibatalkan.");
+                } catch (ExecutionException e) {
+                    tampilError("Gagal menyerahkan pesanan: " + pesanAkar(e));
+                } finally {
+                    aturSedangMemproses(false);
+                    tandaiWorkerSelesai();
+                }
+            }
+        };
+        jalankanWorker(worker);
+    }
+
+    private void terapkanDaftar(List<Pesanan> hasil) {
+        daftarAktif = new ArrayList<>(hasil);
+        modelTabel.setRowCount(0);
+
+        long jumlahDiproses = 0;
+        long jumlahSiap = 0;
+
+        for (Pesanan p : daftarAktif) {
+            if (p.getStatus() == StatusPesanan.DIPROSES) {
+                jumlahDiproses++;
+            } else if (p.getStatus() == StatusPesanan.SIAP) {
+                jumlahSiap++;
+            }
+
+            String rincian = p.getDetail().stream()
+                    .map(d -> d.getJumlah() + "x " + d.getMenu().getNama())
+                    .collect(Collectors.joining(", "));
+            String nomorAntrean = p.getNomorAntrean() == null
+                    ? "-"
+                    : "#" + p.getNomorAntrean();
+
+            modelTabel.addRow(new Object[]{
+                    nomorAntrean,
+                    p.getTipe().name(),
+                    p.getNomorMeja() == null ? "-" : p.getNomorMeja(),
+                    rincian,
+                    p.getWaktuPesan().format(FORMAT_WAKTU),
+                    p.getStatus().name()
+            });
         }
+
+        lblRingkasan.setText("DIPROSES: " + jumlahDiproses + " · SIAP: " + jumlahSiap);
     }
 
     private Pesanan ambilPesananTerpilih() {
@@ -216,12 +279,19 @@ public class PanelAntrean extends JPanel {
         return daftarAktif.get(row);
     }
 
+    private void aturSedangMemproses(boolean sibuk) {
+        sedangMemproses = sibuk;
+        if (btnRefresh != null) {
+            btnRefresh.setEnabled(!sibuk);
+        }
+        perbaruiStatusTombol();
+    }
+
     private void perbaruiStatusTombol() {
         Pesanan terpilih = ambilPesananTerpilih();
-        boolean bolehKoki = penggunaAktif == null
-                || "KOKI".equalsIgnoreCase(penggunaAktif.getPeran());
-        boolean bolehKasir = penggunaAktif == null
-                || "KASIR".equalsIgnoreCase(penggunaAktif.getPeran());
+        boolean aktif = !sedangMemproses && penggunaAktif != null && penggunaAktif.isAktif();
+        boolean bolehKoki = aktif && penggunaAktif instanceof Koki;
+        boolean bolehKasir = aktif && penggunaAktif instanceof Kasir;
 
         btnSiap.setEnabled(bolehKoki
                 && terpilih != null
@@ -229,6 +299,25 @@ public class PanelAntrean extends JPanel {
         btnSerahkan.setEnabled(bolehKasir
                 && terpilih != null
                 && terpilih.getStatus() == StatusPesanan.SIAP);
+    }
+
+    private void jalankanWorker(SwingWorker<?, ?> worker) {
+        workerLatch = new CountDownLatch(1);
+        worker.execute();
+    }
+
+    private void tandaiWorkerSelesai() {
+        CountDownLatch latch = workerLatch;
+        if (latch != null) {
+            latch.countDown();
+        }
+    }
+
+    private static String pesanAkar(ExecutionException e) {
+        Throwable cause = e.getCause();
+        return cause != null && cause.getMessage() != null
+                ? cause.getMessage()
+                : e.getMessage();
     }
 
     private void tampilError(String pesan) {
@@ -239,6 +328,13 @@ public class PanelAntrean extends JPanel {
     private void tampilSukses(String pesan) {
         banner.setVisible(true);
         banner.setAlert(pesan, AlertBanner.Type.SUCCESS);
+    }
+
+    void tungguWorkerSelesai() throws Exception {
+        CountDownLatch latch = workerLatch;
+        if (latch != null) {
+            latch.await();
+        }
     }
 
     StyledTable getTabelAntrean() {

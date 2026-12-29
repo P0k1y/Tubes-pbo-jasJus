@@ -15,6 +15,8 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
 import java.util.function.Consumer;
 
 import javax.swing.Box;
@@ -27,6 +29,7 @@ import javax.swing.JRadioButton;
 import javax.swing.JSpinner;
 import javax.swing.SpinnerNumberModel;
 import javax.swing.SwingUtilities;
+import javax.swing.SwingWorker;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
 import javax.swing.table.DefaultTableModel;
@@ -54,7 +57,9 @@ import id.pbo.resjus.service.StrukFormatter;
 /**
  * Layar Kasir ResJus: keranjang pesanan sementara (DINE_IN/TAKEAWAY, nomor meja opsional,
  * tambah/ubah jumlah/hapus item, batal) dan pembayaran Tunai / Non-Tunai manual (QRIS/Transfer).
- * Tidak ada data disimpan ke database sebelum pembayaran berhasil dikonfirmasi.
+ * - Operasi DB (pencarian menu & simpan pembayaran) memakai {@link SwingWorker}.
+ * - Kebijakan pajak & service charge sementara ditetapkan Rp0 hingga disepakati kelompok.
+ * - Tidak ada data disimpan ke database sebelum pembayaran berhasil dikonfirmasi.
  */
 public class PanelKasir extends JPanel {
 
@@ -72,6 +77,7 @@ public class PanelKasir extends JPanel {
     private KonfirmasiNonTunaiHandler konfirmasiNonTunaiHandler;
     private Consumer<StrukFormatter.Data> strukHandler;
     private Runnable onPembayaranBerhasil;
+    private volatile CountDownLatch workerLatch;
 
     // Komponen pemesanan & keranjang
     private StyledComboBox<TipePesanan> cmbTipe;
@@ -80,6 +86,7 @@ public class PanelKasir extends JPanel {
     private StyledTextField txtKode;
     private JSpinner spnJumlah;
     private StyledTextField txtCatatanItem;
+    private ActionButton btnTambah;
     private DefaultTableModel modelKeranjang;
     private StyledTable tabelKeranjang;
     private JLabel lblSubtotal;
@@ -94,6 +101,7 @@ public class PanelKasir extends JPanel {
     private StyledComboBox<MetodePembayaran> cmbJenisNonTunai;
     private StyledTextField txtUang;
     private StyledTextField txtReferensi;
+    private ActionButton btnBayar;
     private JLabel lblTotal;
     private JLabel lblKembalian;
 
@@ -184,7 +192,6 @@ public class PanelKasir extends JPanel {
     private RoundedPanel buatCardKeranjang() {
         RoundedPanel card = RoundedPanel.createCard(new BorderLayout(0, ResJusTheme.SPACE_12));
 
-        // Header + tipe pesanan + tambah item
         JPanel top = new JPanel();
         top.setOpaque(false);
         top.setLayout(new BoxLayout(top, BoxLayout.Y_AXIS));
@@ -196,7 +203,6 @@ public class PanelKasir extends JPanel {
         top.add(judul);
         top.add(Box.createVerticalStrut(ResJusTheme.SPACE_12));
 
-        // Baris tipe pesanan & meja opsional
         JPanel barisInfo = new JPanel(new FlowLayout(FlowLayout.LEFT, ResJusTheme.SPACE_8, 0));
         barisInfo.setOpaque(false);
         barisInfo.setAlignmentX(LEFT_ALIGNMENT);
@@ -220,7 +226,6 @@ public class PanelKasir extends JPanel {
         top.add(barisInfo);
         top.add(Box.createVerticalStrut(ResJusTheme.SPACE_12));
 
-        // Baris tambah item
         JPanel barisItem = new JPanel(new FlowLayout(FlowLayout.LEFT, ResJusTheme.SPACE_8, 0));
         barisItem.setOpaque(false);
         barisItem.setAlignmentX(LEFT_ALIGNMENT);
@@ -236,7 +241,7 @@ public class PanelKasir extends JPanel {
         txtCatatanItem = new StyledTextField(12);
         txtCatatanItem.setToolTipText("Catatan item (opsional)");
 
-        ActionButton btnTambah = new ActionButton("Tambah Item", ActionButton.Variant.PRIMARY);
+        btnTambah = new ActionButton("Tambah Item", ActionButton.Variant.PRIMARY);
         btnTambah.addActionListener(e -> onTambahItem());
 
         barisItem.add(labelKecil("Kode Menu"));
@@ -250,7 +255,6 @@ public class PanelKasir extends JPanel {
 
         card.add(top, BorderLayout.NORTH);
 
-        // Tabel keranjang
         modelKeranjang = new DefaultTableModel(
                 new String[]{"Kode", "Nama Menu", "Harga", "Qty", "Catatan", "Subtotal"}, 0) {
             @Override
@@ -265,7 +269,6 @@ public class PanelKasir extends JPanel {
         tabelKeranjang.alignRight(5);
         card.add(tabelKeranjang.wrapInScrollPane(), BorderLayout.CENTER);
 
-        // Bawah card: aksi keranjang + subtotal
         JPanel bottom = new JPanel(new BorderLayout(ResJusTheme.SPACE_12, 0));
         bottom.setOpaque(false);
 
@@ -312,7 +315,6 @@ public class PanelKasir extends JPanel {
         card.add(banner);
         card.add(Box.createVerticalStrut(ResJusTheme.SPACE_8));
 
-        // Radio Tunai / Non-Tunai
         JPanel metodePanel = new JPanel(new FlowLayout(FlowLayout.LEFT, ResJusTheme.SPACE_12, 0));
         metodePanel.setOpaque(false);
         metodePanel.setAlignmentX(LEFT_ALIGNMENT);
@@ -344,10 +346,13 @@ public class PanelKasir extends JPanel {
 
         txtDiskon = new StyledTextField(12);
         txtDiskon.setText("0");
+        // Kebijakan sementara kelompok: pajak & service charge = Rp0 hingga disepakati.
         txtPajak = new StyledTextField(12);
         txtPajak.setText("0");
+        txtPajak.setEditable(false);
         txtService = new StyledTextField(12);
         txtService.setText("0");
+        txtService.setEditable(false);
         txtUang = new StyledTextField(12);
         txtReferensi = new StyledTextField(12);
 
@@ -357,13 +362,11 @@ public class PanelKasir extends JPanel {
             @Override public void changedUpdate(DocumentEvent e) { perbaruiRingkasan(); }
         };
         txtDiskon.getDocument().addDocumentListener(listener);
-        txtPajak.getDocument().addDocumentListener(listener);
-        txtService.getDocument().addDocumentListener(listener);
         txtUang.getDocument().addDocumentListener(listener);
 
         card.add(buatField("Diskon (%)", txtDiskon));
-        card.add(buatField("Pajak (Rp)", txtPajak));
-        card.add(buatField("Service Charge (Rp)", txtService));
+        card.add(buatField("Pajak (Rp) — sementara Rp0", txtPajak));
+        card.add(buatField("Service Charge (Rp) — sementara Rp0", txtService));
         card.add(buatField("Uang Diterima (Rp)", txtUang));
         card.add(buatField("Kode Referensi / Bukti (opsional)", txtReferensi));
 
@@ -381,7 +384,7 @@ public class PanelKasir extends JPanel {
         card.add(Box.createVerticalStrut(ResJusTheme.SPACE_4));
         card.add(lblKembalian);
 
-        ActionButton btnBayar = new ActionButton("Bayar & Konfirmasi", ActionButton.Variant.PRIMARY);
+        btnBayar = new ActionButton("Bayar & Konfirmasi", ActionButton.Variant.PRIMARY);
         btnBayar.setAlignmentX(LEFT_ALIGNMENT);
         btnBayar.addActionListener(e -> onBayar());
         card.add(Box.createVerticalStrut(ResJusTheme.SPACE_16));
@@ -418,11 +421,10 @@ public class PanelKasir extends JPanel {
     private void aturTipePesanan() {
         boolean dineIn = cmbTipe.getSelectedItem() == TipePesanan.DINE_IN;
         txtNomorMeja.setEditable(dineIn);
-        txtService.setEditable(dineIn);
         if (!dineIn) {
             txtNomorMeja.setText("");
-            txtService.setText("0");
         }
+        txtService.setText("0");
         perbaruiRingkasan();
     }
 
@@ -458,14 +460,36 @@ public class PanelKasir extends JPanel {
             return;
         }
 
-        MenuItem menu;
-        try {
-            menu = menuRepository.cariKode(kode);
-        } catch (RuntimeException e) {
-            tampilError("Gagal mencari menu: " + e.getMessage());
-            return;
-        }
+        String catatan = txtCatatanItem.getText();
+        btnTambah.setEnabled(false);
 
+        SwingWorker<MenuItem, Void> worker = new SwingWorker<>() {
+            @Override
+            protected MenuItem doInBackground() {
+                return menuRepository.cariKode(kode);
+            }
+
+            @Override
+            protected void done() {
+                try {
+                    MenuItem menu = get();
+                    tambahkanMenuKeKeranjang(menu, kode, jumlah, catatan);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    tampilError("Pencarian menu dibatalkan.");
+                } catch (ExecutionException e) {
+                    tampilError("Gagal mencari menu: " + pesanAkar(e));
+                } finally {
+                    btnTambah.setEnabled(true);
+                    tandaiWorkerSelesai();
+                }
+            }
+        };
+        jalankanWorker(worker);
+    }
+
+    private void tambahkanMenuKeKeranjang(
+            MenuItem menu, String kode, int jumlah, String catatan) {
         if (menu == null) {
             tampilError("Menu dengan kode '" + kode + "' tidak ditemukan.");
             return;
@@ -475,7 +499,6 @@ public class PanelKasir extends JPanel {
             return;
         }
 
-        String catatan = txtCatatanItem.getText();
         try {
             for (DetailPesanan item : keranjang) {
                 if (item.getMenu().getIdMenu() == menu.getIdMenu()) {
@@ -523,7 +546,8 @@ public class PanelKasir extends JPanel {
             target.ubahJumlah(jumlahBaru);
             perbaruiTabelKeranjang();
             perbaruiRingkasan();
-            tampilSukses("Jumlah '" + target.getMenu().getNama() + "' diubah menjadi " + jumlahBaru + ".");
+            tampilSukses("Jumlah '" + target.getMenu().getNama()
+                    + "' diubah menjadi " + jumlahBaru + ".");
         } catch (NumberFormatException e) {
             tampilError("Jumlah harus berupa angka bulat.");
         } catch (IllegalArgumentException e) {
@@ -565,11 +589,9 @@ public class PanelKasir extends JPanel {
 
         try {
             BigDecimal diskonPersen = parseAngka(txtDiskon.getText(), "Diskon");
-            BigDecimal pajak = parseAngka(txtPajak.getText(), "Pajak");
+            BigDecimal pajak = BigDecimal.ZERO;
+            BigDecimal service = BigDecimal.ZERO;
             TipePesanan tipe = (TipePesanan) cmbTipe.getSelectedItem();
-            BigDecimal service = tipe == TipePesanan.TAKEAWAY
-                    ? BigDecimal.ZERO
-                    : parseAngka(txtService.getText(), "Service charge");
 
             BigDecimal subtotal = hitungSubtotalKeranjang();
             BigDecimal diskonNominal = subtotal.multiply(diskonPersen)
@@ -599,20 +621,43 @@ public class PanelKasir extends JPanel {
                     new ArrayList<>(keranjang),
                     txtCatatanPesanan.getText());
 
-            Pembayaran hasil = pembayaranService.prosesPembayaran(
-                    pesanan, pembayaran, diskonPersen, pajak, service);
+            btnBayar.setEnabled(false);
+            btnTambah.setEnabled(false);
 
-            tampilkanStruk(pesanan, hasil);
-            String infoKembalian = hasil.getKembalian() == null
-                    ? ""
-                    : " · Kembalian " + rupiah.format(hasil.getKembalian());
-            resetSetelahBayar();
-            tampilSukses("Pembayaran LUNAS berhasil! No. Antrean #"
-                    + pesanan.getNomorAntrean() + infoKembalian);
+            SwingWorker<Pembayaran, Void> worker = new SwingWorker<>() {
+                @Override
+                protected Pembayaran doInBackground() {
+                    return pembayaranService.prosesPembayaran(
+                            pesanan, pembayaran, diskonPersen, pajak, service);
+                }
 
-            if (onPembayaranBerhasil != null) {
-                onPembayaranBerhasil.run();
-            }
+                @Override
+                protected void done() {
+                    try {
+                        Pembayaran hasil = get();
+                        tampilkanStruk(pesanan, hasil);
+                        String infoKembalian = hasil.getKembalian() == null
+                                ? ""
+                                : " · Kembalian " + rupiah.format(hasil.getKembalian());
+                        resetSetelahBayar();
+                        tampilSukses("Pembayaran LUNAS berhasil! No. Antrean #"
+                                + pesanan.getNomorAntrean() + infoKembalian);
+                        if (onPembayaranBerhasil != null) {
+                            onPembayaranBerhasil.run();
+                        }
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        tampilError("Proses pembayaran dibatalkan.");
+                    } catch (ExecutionException e) {
+                        tampilError("Pembayaran gagal: " + pesanAkar(e));
+                    } finally {
+                        btnBayar.setEnabled(true);
+                        btnTambah.setEnabled(true);
+                        tandaiWorkerSelesai();
+                    }
+                }
+            };
+            jalankanWorker(worker);
         } catch (RuntimeException e) {
             tampilError("Pembayaran gagal: " + e.getMessage());
         }
@@ -656,13 +701,9 @@ public class PanelKasir extends JPanel {
                 lblKembalian.setText("Diskon harus 0 - 100%");
                 return;
             }
-            BigDecimal pajak = parseAngka(txtPajak.getText(), "Pajak");
-            BigDecimal service = cmbTipe.getSelectedItem() == TipePesanan.TAKEAWAY
-                    ? BigDecimal.ZERO
-                    : parseAngka(txtService.getText(), "Service charge");
             BigDecimal diskonNominal = subtotal.multiply(diskonPersen)
                     .divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
-            BigDecimal total = subtotal.subtract(diskonNominal).add(pajak).add(service);
+            BigDecimal total = subtotal.subtract(diskonNominal);
             lblTotal.setText("TOTAL " + rupiah.format(total));
 
             if (rbTunai.isSelected()) {
@@ -715,6 +756,25 @@ public class PanelKasir extends JPanel {
         strukHandler.accept(data);
     }
 
+    private void jalankanWorker(SwingWorker<?, ?> worker) {
+        workerLatch = new CountDownLatch(1);
+        worker.execute();
+    }
+
+    private void tandaiWorkerSelesai() {
+        CountDownLatch latch = workerLatch;
+        if (latch != null) {
+            latch.countDown();
+        }
+    }
+
+    private static String pesanAkar(ExecutionException e) {
+        Throwable cause = e.getCause();
+        return cause != null && cause.getMessage() != null
+                ? cause.getMessage()
+                : e.getMessage();
+    }
+
     private void tampilError(String pesan) {
         banner.setVisible(true);
         banner.setAlert(pesan, AlertBanner.Type.ERROR);
@@ -750,6 +810,13 @@ public class PanelKasir extends JPanel {
         spnJumlah.setValue(jumlah);
         txtCatatanItem.setText(catatan == null ? "" : catatan);
         onTambahItem();
+    }
+
+    void tungguWorkerSelesai() throws Exception {
+        CountDownLatch latch = workerLatch;
+        if (latch != null) {
+            latch.await();
+        }
     }
 
     StyledTable getTabelKeranjang() {

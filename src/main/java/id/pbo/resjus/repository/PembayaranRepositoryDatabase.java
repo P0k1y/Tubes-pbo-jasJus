@@ -27,8 +27,18 @@ import id.pbo.resjus.model.StatusPembayaran;
  * 4. Kurangi stok pada tabel menu (gagal jika stok tidak mencukupi)
  * 5. INSERT pembayaran dengan status = 'lunas'
  * 6. COMMIT (atau ROLLBACK penuh bila salah satu langkah gagal)
+ *
+ * Keamanan konkurensi nomor antrean:
+ * - Memakai `SELECT ... FOR UPDATE` + constraint unik `(tanggal_antrean, nomor_antrean)`.
+ * - Bila dua transaksi bersamaan bentrok (MySQL error 1062 duplicate key atau
+ *   1213 deadlock, termasuk kasus pesanan pertama hari itu saat gap lock belum
+ *   menahan baris), transaksi di-rollback lalu diulang hingga {@value #MAX_PERCOBAAN} kali.
  */
 public class PembayaranRepositoryDatabase implements PembayaranRepository {
+
+    private static final int MAX_PERCOBAAN = 5;
+    private static final int MYSQL_DUPLICATE_KEY = 1062;
+    private static final int MYSQL_DEADLOCK = 1213;
 
     private static final String SQL_ANTREAN_BERIKUTNYA =
             "SELECT COALESCE(MAX(nomor_antrean), 0) + 1 AS nomor_berikutnya "
@@ -91,17 +101,32 @@ public class PembayaranRepositoryDatabase implements PembayaranRepository {
         try (Connection connection = sumberKoneksi.buka()) {
             connection.setAutoCommit(false);
             try {
-                int nomorAntrean = ambilNomorAntreanBerikutnya(connection, tanggalAntrean);
-                int idPesanan = insertPesanan(connection, pesanan, nomorAntrean, tanggalAntrean);
-                insertDetailPesanan(connection, idPesanan, pesanan);
-                kurangiStokMenu(connection, pesanan);
-                int idPembayaran = insertPembayaran(connection, idPesanan, pembayaran, waktuBayar);
+                for (int percobaan = 1; percobaan <= MAX_PERCOBAAN; percobaan++) {
+                    try {
+                        int nomorAntrean = ambilNomorAntreanBerikutnya(connection, tanggalAntrean);
+                        int idPesanan = insertPesanan(
+                                connection, pesanan, nomorAntrean, tanggalAntrean);
+                        insertDetailPesanan(connection, idPesanan, pesanan);
+                        kurangiStokMenu(connection, pesanan);
+                        int idPembayaran = insertPembayaran(
+                                connection, idPesanan, pembayaran, waktuBayar);
 
-                connection.commit();
-                return new HasilSimpan(idPesanan, idPembayaran, nomorAntrean, tanggalAntrean);
-            } catch (Exception e) {
-                rollbackDenganAman(connection, e);
-                throw e;
+                        connection.commit();
+                        return new HasilSimpan(
+                                idPesanan, idPembayaran, nomorAntrean, tanggalAntrean);
+                    } catch (SQLException sqlEx) {
+                        rollbackDenganAman(connection, sqlEx);
+                        if (percobaan < MAX_PERCOBAAN && perluUlangTransaksi(sqlEx)) {
+                            continue;
+                        }
+                        throw sqlEx;
+                    } catch (Exception e) {
+                        rollbackDenganAman(connection, e);
+                        throw e;
+                    }
+                }
+                throw new IllegalStateException(
+                        "Gagal mengalokasikan nomor antrean setelah " + MAX_PERCOBAAN + " percobaan.");
             } finally {
                 pulihkanAutoCommit(connection);
             }
@@ -109,6 +134,18 @@ public class PembayaranRepositoryDatabase implements PembayaranRepository {
             throw new IllegalStateException(
                     "Gagal menyimpan transaksi pembayaran: " + e.getMessage(), e);
         }
+    }
+
+    private static boolean perluUlangTransaksi(SQLException sqlEx) {
+        SQLException current = sqlEx;
+        while (current != null) {
+            int code = current.getErrorCode();
+            if (code == MYSQL_DUPLICATE_KEY || code == MYSQL_DEADLOCK) {
+                return true;
+            }
+            current = current.getNextException();
+        }
+        return false;
     }
 
     private int ambilNomorAntreanBerikutnya(Connection connection, LocalDate tanggalAntrean)

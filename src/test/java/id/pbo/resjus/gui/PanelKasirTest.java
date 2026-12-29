@@ -51,22 +51,36 @@ class PanelKasirTest {
             });
             panel = ref.get();
         }
+
+        void tungguDanFlushEdt() throws Exception {
+            panel.tungguWorkerSelesai();
+            SwingUtilities.invokeAndWait(() -> {
+                // Pastikan callback SwingWorker.done() selesai dijalankan di EDT.
+            });
+        }
+
+        void tambahItem(MenuItem menu, int jumlah, String catatan) throws Exception {
+            SwingUtilities.invokeAndWait(() -> panel.tambahItemLangsung(menu, jumlah, catatan));
+            tungguDanFlushEdt();
+        }
     }
 
     @Test
     void tambahHapusDanBatalKeranjangTidakMenyimpanKeRepository() throws Exception {
         Fixture f = new Fixture();
 
+        f.tambahItem(f.jus, 2, "less sugar");
         SwingUtilities.invokeAndWait(() -> {
-            f.panel.tambahItemLangsung(f.jus, 2, "less sugar");
             assertEquals(1, f.panel.getKeranjangItems().size());
             assertEquals(0, f.panel.hitungSubtotalKeranjang().compareTo(new BigDecimal("20000")));
 
             f.panel.getTabelKeranjang().setRowSelectionInterval(0, 0);
             f.panel.onHapusItem();
             assertTrue(f.panel.getKeranjangItems().isEmpty());
+        });
 
-            f.panel.tambahItemLangsung(f.jus, 1, null);
+        f.tambahItem(f.jus, 1, null);
+        SwingUtilities.invokeAndWait(() -> {
             f.panel.onBatal();
             assertTrue(f.panel.getKeranjangItems().isEmpty());
         });
@@ -79,12 +93,13 @@ class PanelKasirTest {
     void pembayaranTunaiBerhasilMenampilkanStrukDanMengosongkanKeranjang() throws Exception {
         Fixture f = new Fixture();
 
+        f.tambahItem(f.jus, 2, null);
         SwingUtilities.invokeAndWait(() -> {
-            f.panel.tambahItemLangsung(f.jus, 2, null);
             f.panel.getTxtDiskon().setText("10");
             f.panel.getTxtUang().setText("25000");
             f.panel.onBayar();
         });
+        f.tungguDanFlushEdt();
 
         assertEquals(1, f.bayarRepo.semuaPembayaran().size());
         assertEquals(1, f.suksesCallback.get());
@@ -93,15 +108,17 @@ class PanelKasirTest {
         assertNotNull(f.strukTerakhir.get());
         assertEquals("1", f.strukTerakhir.get().getNomorAntrean());
         assertEquals(0, f.strukTerakhir.get().getKembalian().compareTo(new BigDecimal("7000")));
+        assertEquals(0, f.strukTerakhir.get().getPajak().compareTo(BigDecimal.ZERO));
+        assertEquals(0, f.strukTerakhir.get().getServiceCharge().compareTo(BigDecimal.ZERO));
     }
 
     @Test
     void nonTunaiDitolakKasirMempertahankanKeranjangDanTidakMenyimpan() throws Exception {
         Fixture f = new Fixture();
 
+        f.tambahItem(f.jus, 2, null);
         SwingUtilities.invokeAndWait(() -> {
             f.panel.setKonfirmasiNonTunaiHandler((metode, total) -> false);
-            f.panel.tambahItemLangsung(f.jus, 2, null);
             f.panel.getRbNonTunai().setSelected(true);
             f.panel.getCmbJenisNonTunai().setSelectedItem(MetodePembayaran.QRIS);
             f.panel.onBayar();
@@ -116,17 +133,19 @@ class PanelKasirTest {
     void nonTunaiDikonfirmasiKasirMenyimpanTransaksiDanTakeawayBerjalan() throws Exception {
         Fixture f = new Fixture();
 
+        f.tambahItem(f.jus, 1, null);
         SwingUtilities.invokeAndWait(() -> {
             f.panel.setKonfirmasiNonTunaiHandler((metode, total) -> true);
             f.panel.getCmbTipe().setSelectedItem(TipePesanan.TAKEAWAY);
-            f.panel.tambahItemLangsung(f.jus, 1, null);
             f.panel.getRbNonTunai().setSelected(true);
             f.panel.getCmbJenisNonTunai().setSelectedItem(MetodePembayaran.TRANSFER);
             f.panel.onBayar();
         });
+        f.tungguDanFlushEdt();
 
         assertEquals(1, f.bayarRepo.semuaPembayaran().size());
         assertEquals("TRANSFER", f.bayarRepo.semuaPembayaran().get(0).getNamaMetode());
+        assertEquals(0, f.bayarRepo.semuaPembayaran().get(0).getPajak().compareTo(BigDecimal.ZERO));
         assertEquals(0, f.bayarRepo.semuaPembayaran().get(0).getServiceCharge().compareTo(BigDecimal.ZERO));
         assertTrue(f.panel.getKeranjangItems().isEmpty());
     }
@@ -135,8 +154,8 @@ class PanelKasirTest {
     void inputHurufPadaUangTidakMenutupAplikasiDanMenjagaKeranjang() throws Exception {
         Fixture f = new Fixture();
 
+        f.tambahItem(f.jus, 1, null);
         SwingUtilities.invokeAndWait(() -> {
-            f.panel.tambahItemLangsung(f.jus, 1, null);
             f.panel.getTxtUang().setText("abc");
             f.panel.onBayar();
         });
