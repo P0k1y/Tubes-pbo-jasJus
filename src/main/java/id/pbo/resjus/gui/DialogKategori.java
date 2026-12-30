@@ -25,6 +25,7 @@ import javax.swing.JScrollPane;
 import javax.swing.SwingWorker;
 import javax.swing.table.DefaultTableModel;
 import javax.swing.table.TableColumnModel;
+import javax.swing.JTable;
 
 import id.pbo.resjus.gui.component.ActionButton;
 import id.pbo.resjus.gui.component.AlertBanner;
@@ -94,8 +95,8 @@ public class DialogKategori extends javax.swing.JDialog {
         perbaruiModeForm(false);
         muatData();
 
-        setMinimumSize(new Dimension(560, 500));
-        setSize(new Dimension(600, 540));
+        setMinimumSize(new Dimension(560, 620));
+        setSize(new Dimension(600, 680));
         setLocationRelativeTo(owner);
     }
 
@@ -149,11 +150,25 @@ public class DialogKategori extends javax.swing.JDialog {
         tabelKategori.setName("tabelKategori");
         tabelKategori.alignRight(COL_ID);
         TableColumnModel columns = tabelKategori.getColumnModel();
+
+        tabelKategori.setAutoResizeMode(JTable.AUTO_RESIZE_LAST_COLUMN);
+
+        columns.getColumn(COL_ID).setMinWidth(48);
         columns.getColumn(COL_ID).setPreferredWidth(64);
-        columns.getColumn(COL_ID).setMaxWidth(84);
-        columns.getColumn(COL_NAMA).setPreferredWidth(380);
+        columns.getColumn(COL_ID).setMaxWidth(76);
+
+        columns.getColumn(COL_NAMA).setMinWidth(120);
+        columns.getColumn(COL_NAMA).setPreferredWidth(260);
 
         JScrollPane scrollTabel = tabelKategori.wrapInScrollPane();
+
+        scrollTabel.setHorizontalScrollBarPolicy(
+                JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
+
+        scrollTabel.setVerticalScrollBarPolicy(
+                JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED);
+
+        scrollTabel.getVerticalScrollBar().setUnitIncrement(16);
         statePanel = new ContentStatePanel();
         statePanel.setName("statePanelKategori");
 
