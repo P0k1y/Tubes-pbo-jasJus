@@ -12,6 +12,7 @@ import javax.swing.JPanel;
 import javax.swing.SwingUtilities;
 
 import id.pbo.resjus.gui.component.RoundedPanel;
+import id.pbo.resjus.gui.koki.ui.PanelAntreanKokiUI;
 import id.pbo.resjus.gui.theme.ResJusTheme;
 import id.pbo.resjus.model.Kasir;
 import id.pbo.resjus.model.Koki;
@@ -229,7 +230,7 @@ public class LoginWorkspaceController {
     }
 
     private void registerKokiPages(WorkspacePanel workspace, Koki koki) {
-        PanelAntrean panelAntrean = new PanelAntrean(antreanService, koki);
+        PanelAntreanKokiUI panelAntrean = new PanelAntreanKokiUI(antreanService, koki);
 
         workspace.registerPage(
                 "antrean",
@@ -237,7 +238,7 @@ public class LoginWorkspaceController {
                 "Ruang kerja / Antrean",
                 "DAPUR / POS DESKTOP",
                 "Antrean dapur",
-                "Pantau pesanan DIPROSES dan tandai SIAP setelah selesai dimasak.",
+                "Pantau antrean nyata dan tandai SIAP setelah pesanan selesai dimasak.",
                 "Koki hanya dapat mengubah status DIPROSES -> SIAP.",
                 panelAntrean);
     }
