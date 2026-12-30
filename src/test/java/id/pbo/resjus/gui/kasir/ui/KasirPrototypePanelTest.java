@@ -230,5 +230,95 @@ class KasirPrototypePanelTest {
             frameDemo.dispose();
         });
     }
-}
 
+    @Test
+    void validasiJumlahKeranjangDanSubtotalMenolakNilaiNegatif() throws Exception {
+        KasirMockData.MockMenuItem menu = KasirMockData.buatDaftarMenuContoh().get(0);
+
+        KasirMockData.MockCartItem item = new KasirMockData.MockCartItem(menu, 1);
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> item.setJumlah(0));
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> new KasirMockData.MockCartItem(menu, 0));
+
+        KasirPrototypePanel panel = buatPanel();
+
+        SwingUtilities.invokeAndWait(() -> {
+            assertThrows(
+                    IllegalArgumentException.class,
+                    () -> panel.getPanelRingkasan()
+                            .setSubtotal(new BigDecimal("-1000")));
+        });
+    }
+
+    @Test
+    void validasiPembayaranMenolakFormatNominalDanTotalNegatif() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            assertThrows(
+                    IllegalArgumentException.class,
+                    () -> new DialogPembayaranUI(
+                            null,
+                            new BigDecimal("-1000")));
+
+            DialogPembayaranUI dialog = new DialogPembayaranUI(null, new BigDecimal("27000"));
+
+            // Format pemisah ribuan yang salah harus ditolak.
+            dialog.getTxtUangDiterima().setText("1.2.3");
+
+            assertTrue(dialog.getTxtUangDiterima().isInvalid());
+
+            dialog.getBtnKonfirmasi().doClick();
+
+            assertFalse(dialog.isDikonfirmasi());
+
+            // Format angka biasa tetap diterima.
+            dialog.getTxtUangDiterima().setText("50000");
+
+            assertFalse(dialog.getTxtUangDiterima().isInvalid());
+            assertTrue(dialog.getLabelKembalian().getText().contains("23.000"));
+
+            dialog.dispose();
+        });
+    }
+
+    @Test
+    void snapshotStrukTidakBerubahKetikaItemAsliDiubah() throws Exception {
+        KasirPrototypePanel panel = buatPanel();
+
+        SwingUtilities.invokeAndWait(() -> {
+            PanelDaftarMenuUI menuPanel = panel.getPanelDaftarMenu();
+
+            menuPanel.getTxtCari().setText("J001");
+            menuPanel.getTabelMenu().setRowSelectionInterval(0, 0);
+            menuPanel.getBtnTambah().doClick();
+
+            MockReceiptSnapshot snapshot = panel.buatSnapshotSimulasi(
+                    BigDecimal.ZERO,
+                    BigDecimal.ZERO,
+                    true);
+
+            int jumlahSnapshotAwal = snapshot.getItems().get(0).getJumlah();
+
+            // Ubah item pada keranjang asli.
+            panel.getKeranjang().get(0).setJumlah(5);
+
+            // Snapshot harus tetap menyimpan jumlah sebelumnya.
+            assertEquals(
+                    jumlahSnapshotAwal,
+                    snapshot.getItems().get(0).getJumlah());
+
+            // Ubah objek hasil getter snapshot.
+            snapshot.getItems().get(0).setJumlah(99);
+
+            // Perubahan objek hasil getter tidak boleh memengaruhi snapshot.
+            assertEquals(
+                    jumlahSnapshotAwal,
+                    snapshot.getItems().get(0).getJumlah());
+        });
+    }
+
+}

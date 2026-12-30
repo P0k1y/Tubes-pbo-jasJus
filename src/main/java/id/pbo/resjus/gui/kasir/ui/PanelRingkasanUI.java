@@ -371,7 +371,15 @@ public class PanelRingkasanUI extends RoundedPanel {
     }
 
     public void setSubtotal(BigDecimal subtotal) {
-        this.subtotalSaatIni = subtotal == null ? BigDecimal.ZERO : subtotal;
+        BigDecimal nilaiSubtotal = subtotal == null
+                ? BigDecimal.ZERO
+                : subtotal;
+
+        if (nilaiSubtotal.compareTo(BigDecimal.ZERO) < 0) {
+            throw new IllegalArgumentException("Subtotal tidak boleh negatif.");
+        }
+
+        this.subtotalSaatIni = nilaiSubtotal;
         hitungUlangRingkasan();
     }
 

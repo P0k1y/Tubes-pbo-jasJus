@@ -42,7 +42,13 @@ public class DialogPembayaranUI extends JDialog {
 
     public DialogPembayaranUI(Window owner, BigDecimal totalTagihan) {
         super(owner, "Pembayaran Tunai (Simulasi UI)", ModalityType.APPLICATION_MODAL);
-        this.totalTagihan = Objects.requireNonNull(totalTagihan, "Total tagihan tidak boleh null.");
+        Objects.requireNonNull(totalTagihan, "Total tagihan tidak boleh null.");
+
+        if (totalTagihan.compareTo(BigDecimal.ZERO) < 0) {
+            throw new IllegalArgumentException("Total tagihan tidak boleh negatif.");
+        }
+
+        this.totalTagihan = totalTagihan;
         this.dikonfirmasi = false;
         this.uangDiterimaValid = BigDecimal.ZERO;
         this.kembalianValid = BigDecimal.ZERO;
@@ -305,7 +311,8 @@ public class DialogPembayaranUI extends JDialog {
         BigDecimal uang = parseNominalUang();
         if (uang == null) {
             txtUangDiterima.setInvalid(true);
-            bannerValidasi.setAlert("Masukkan nominal uang diterima yang valid sebelum konfirmasi.", AlertBanner.Type.ERROR);
+            bannerValidasi.setAlert("Masukkan nominal uang diterima yang valid sebelum konfirmasi.",
+                    AlertBanner.Type.ERROR);
             bannerValidasi.setVisible(true);
             txtUangDiterima.requestFocusInWindow();
             return;

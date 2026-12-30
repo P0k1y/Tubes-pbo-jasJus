@@ -9,8 +9,10 @@ import java.util.Locale;
 import java.util.Objects;
 
 /**
- * Data contoh (mock data) dan struktur state lokal khusus untuk UI Prototype Modul Kasir.
- * Class ini berdiri sendiri dan tidak terhubung ke model domain, repository, atau database.
+ * Data contoh (mock data) dan struktur state lokal khusus untuk UI Prototype
+ * Modul Kasir.
+ * Class ini berdiri sendiri dan tidak terhubung ke model domain, repository,
+ * atau database.
  */
 public final class KasirMockData {
 
@@ -69,7 +71,13 @@ public final class KasirMockData {
             this.kode = Objects.requireNonNull(kode, "Kode menu tidak boleh null.");
             this.nama = Objects.requireNonNull(nama, "Nama menu tidak boleh null.");
             this.kategori = Objects.requireNonNull(kategori, "Kategori menu tidak boleh null.");
-            this.harga = harga == null ? BigDecimal.ZERO : harga;
+            if (harga == null) {
+                this.harga = BigDecimal.ZERO;
+            } else if (harga.compareTo(BigDecimal.ZERO) < 0) {
+                throw new IllegalArgumentException("Harga menu tidak boleh negatif.");
+            } else {
+                this.harga = harga;
+            }
             this.stok = Math.max(0, stok);
             this.tersedia = tersedia;
         }
@@ -123,7 +131,10 @@ public final class KasirMockData {
 
         public MockCartItem(MockMenuItem menu, int jumlah) {
             this.menu = Objects.requireNonNull(menu, "Menu tidak boleh null.");
-            this.jumlah = Math.max(1, jumlah);
+            if (jumlah < 1) {
+                throw new IllegalArgumentException("Jumlah item minimal 1.");
+            }
+            this.jumlah = jumlah;
         }
 
         public MockMenuItem getMenu() {
@@ -135,7 +146,10 @@ public final class KasirMockData {
         }
 
         public void setJumlah(int jumlah) {
-            this.jumlah = Math.max(0, jumlah);
+            if (jumlah < 1) {
+                throw new IllegalArgumentException("Jumlah item minimal 1.");
+            }
+            this.jumlah = jumlah;
         }
 
         public BigDecimal getSubtotal() {
@@ -181,7 +195,17 @@ public final class KasirMockData {
             this.nomorTransaksiContoh = nomorTransaksiContoh;
             this.tipePesanan = tipePesanan;
             this.nomorMeja = nomorMeja;
-            this.items = items == null ? Collections.emptyList() : Collections.unmodifiableList(new ArrayList<>(items));
+            List<MockCartItem> salinanItems = new ArrayList<>();
+
+            if (items != null) {
+                for (MockCartItem item : items) {
+                    if (item != null) {
+                        salinanItems.add(new MockCartItem(item.getMenu(), item.getJumlah()));
+                    }
+                }
+            }
+
+            this.items = Collections.unmodifiableList(salinanItems);
             this.subtotal = subtotal == null ? BigDecimal.ZERO : subtotal;
             this.diskonPersen = diskonPersen;
             this.nominalDiskon = nominalDiskon == null ? BigDecimal.ZERO : nominalDiskon;
@@ -207,7 +231,13 @@ public final class KasirMockData {
         }
 
         public List<MockCartItem> getItems() {
-            return items;
+            List<MockCartItem> salinanItems = new ArrayList<>();
+
+            for (MockCartItem item : items) {
+                salinanItems.add(new MockCartItem(item.getMenu(), item.getJumlah()));
+            }
+
+            return Collections.unmodifiableList(salinanItems);
         }
 
         public BigDecimal getSubtotal() {
@@ -251,4 +281,3 @@ public final class KasirMockData {
         }
     }
 }
-
