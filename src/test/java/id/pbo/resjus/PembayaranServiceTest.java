@@ -268,4 +268,26 @@ class PembayaranServiceTest {
         pesanan.batalkan();
         assertEquals(StatusPesanan.DIBATALKAN, pesanan.getStatus());
     }
+
+    @Test
+    void kasirTidakAktifDitolakSaatMemprosesPembayaran() {
+        Kasir kasirNonaktif = new Kasir(9, "Nonaktif", "kasir9", "hash", false);
+        MenuItem menu = buatMenu(1, "J001", "Jus Jeruk", "10000", 5);
+        Pesanan pesanan = new Pesanan(
+                kasirNonaktif,
+                TipePesanan.TAKEAWAY,
+                null,
+                LocalDateTime.now(),
+                List.of(new DetailPesanan(menu, 1, null)));
+
+        assertThrows(SecurityException.class,
+                () -> service.prosesPembayaran(
+                        pesanan,
+                        new PembayaranTunai(new BigDecimal("10000")),
+                        BigDecimal.ZERO,
+                        BigDecimal.ZERO,
+                        BigDecimal.ZERO));
+        assertEquals(StatusPesanan.DRAFT, pesanan.getStatus());
+        assertEquals(5, menu.getStok());
+    }
 }

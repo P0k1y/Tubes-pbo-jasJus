@@ -5,28 +5,32 @@ import java.awt.Component;
 import java.util.Objects;
 import java.util.logging.Level;
 import java.util.logging.Logger;
-import java.awt.Window;
 
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.SwingUtilities;
-import javax.swing.JDialog;
-import javax.swing.Timer;
 
 import id.pbo.resjus.gui.component.RoundedPanel;
 import id.pbo.resjus.gui.theme.ResJusTheme;
 import id.pbo.resjus.model.Kasir;
+import id.pbo.resjus.model.Koki;
 import id.pbo.resjus.model.Pengguna;
 import id.pbo.resjus.repository.KategoriRepository;
 import id.pbo.resjus.repository.MenuRepository;
 import id.pbo.resjus.repository.PenggunaRepository;
+import id.pbo.resjus.service.AntreanService;
 import id.pbo.resjus.service.LaporanService;
 import id.pbo.resjus.service.PembayaranService;
 
 /**
- * Menghubungkan autentikasi dengan workspace tanpa menaruh aturan navigasi pada
- * LoginPanel.
+ * Menghubungkan autentikasi dengan workspace berbasis peran tanpa menaruh
+ * aturan navigasi pada LoginPanel maupun Main.java.
+ *
+ * Navigasi berdasarkan peran:
+ * - ADMIN : Menu, Laporan
+ * - KASIR : Kasir, Pembayaran, Antrean
+ * - KOKI  : Antrean Dapur
  */
 public class LoginWorkspaceController {
 
@@ -38,6 +42,7 @@ public class LoginWorkspaceController {
     private final KategoriRepository kategoriRepository;
     private final LaporanService laporanService;
     private final PembayaranService pembayaranService;
+    private final AntreanService antreanService;
 
     private Pengguna activeUser;
 
@@ -53,6 +58,7 @@ public class LoginWorkspaceController {
                 menuRepository,
                 kategoriRepository,
                 laporanService,
+                null,
                 null);
     }
 
@@ -63,6 +69,24 @@ public class LoginWorkspaceController {
             KategoriRepository kategoriRepository,
             LaporanService laporanService,
             PembayaranService pembayaranService) {
+        this(
+                frame,
+                penggunaRepository,
+                menuRepository,
+                kategoriRepository,
+                laporanService,
+                pembayaranService,
+                null);
+    }
+
+    public LoginWorkspaceController(
+            MainFrame frame,
+            PenggunaRepository penggunaRepository,
+            MenuRepository menuRepository,
+            KategoriRepository kategoriRepository,
+            LaporanService laporanService,
+            PembayaranService pembayaranService,
+            AntreanService antreanService) {
         if (!SwingUtilities.isEventDispatchThread()) {
             throw new IllegalStateException(
                     "LoginWorkspaceController harus dibuat pada Event Dispatch Thread.");
@@ -75,6 +99,7 @@ public class LoginWorkspaceController {
                 "KategoriRepository tidak boleh null.");
         this.laporanService = Objects.requireNonNull(laporanService, "LaporanService tidak boleh null.");
         this.pembayaranService = pembayaranService;
+        this.antreanService = antreanService;
         this.loginPanel = new LoginPanel(
                 Objects.requireNonNull(penggunaRepository, "PenggunaRepository tidak boleh null."),
                 this::onAuthenticated);
@@ -95,6 +120,8 @@ public class LoginWorkspaceController {
                 registerAdminPages(workspace);
             } else if ("KASIR".equals(role) && pembayaranService != null && pengguna instanceof Kasir kasir) {
                 registerKasirPages(workspace, kasir);
+            } else if ("KOKI".equals(role) && antreanService != null && pengguna instanceof Koki koki) {
+                registerKokiPages(workspace, koki);
             } else if ("KASIR".equals(role) || "KOKI".equals(role)) {
                 registerUnavailableRolePage(workspace, role);
             } else {
@@ -151,6 +178,32 @@ public class LoginWorkspaceController {
 
     private void registerKasirPages(WorkspacePanel workspace, Kasir kasir) {
         PanelPembayaran panelPembayaran = new PanelPembayaran(pembayaranService, null, kasir);
+        PanelAntrean panelAntrean = antreanService != null
+                ? new PanelAntrean(antreanService, kasir)
+                : null;
+
+        if (antreanService != null) {
+            PanelKasir panelKasir = new PanelKasir(menuRepository, pembayaranService, kasir);
+            panelKasir.setOnLanjutPembayaran(pesanan -> {
+                panelPembayaran.setPesanan(pesanan);
+                frame.showWorkspacePage("pembayaran");
+            });
+            panelKasir.setOnPembayaranBerhasil(panelAntrean::muatData);
+            panelPembayaran.setOnPembayaranBerhasil(() -> {
+                panelKasir.kosongkanKeranjangSetelahBayar();
+                panelAntrean.muatData();
+            });
+
+            workspace.registerPage(
+                    "kasir",
+                    "Kasir",
+                    "Ruang kerja / Kasir",
+                    "KASIR / POS DESKTOP",
+                    "Pemesanan kasir",
+                    "Buat keranjang pesanan, lanjutkan ke pembayaran, atau konfirmasi langsung.",
+                    "Tidak ada payment gateway; pajak dan service charge sementara Rp0.",
+                    panelKasir);
+        }
 
         workspace.registerPage(
                 "pembayaran",
@@ -161,6 +214,32 @@ public class LoginWorkspaceController {
                 "Proses pembayaran tunai atau konfirmasi pembayaran non-tunai (QRIS/Transfer) secara manual.",
                 "Tersimpan langsung ke MySQL tanpa payment gateway; pajak dan service charge sementara Rp0.",
                 panelPembayaran);
+
+        if (panelAntrean != null) {
+            workspace.registerPage(
+                    "antrean",
+                    "Antrean",
+                    "Ruang kerja / Antrean",
+                    "KASIR / POS DESKTOP",
+                    "Antrean pesanan",
+                    "Pantau pesanan DIPROSES dan serahkan pesanan berstatus SIAP.",
+                    "Kasir hanya dapat mengubah status SIAP -> SELESAI.",
+                    panelAntrean);
+        }
+    }
+
+    private void registerKokiPages(WorkspacePanel workspace, Koki koki) {
+        PanelAntrean panelAntrean = new PanelAntrean(antreanService, koki);
+
+        workspace.registerPage(
+                "antrean",
+                "Antrean",
+                "Ruang kerja / Antrean",
+                "DAPUR / POS DESKTOP",
+                "Antrean dapur",
+                "Pantau pesanan DIPROSES dan tandai SIAP setelah selesai dimasak.",
+                "Koki hanya dapat mengubah status DIPROSES -> SIAP.",
+                panelAntrean);
     }
 
     private void registerUnavailableRolePage(WorkspacePanel workspace, String role) {

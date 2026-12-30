@@ -16,6 +16,9 @@ import id.pbo.resjus.repository.PembayaranRepository;
 import id.pbo.resjus.repository.PembayaranRepositoryDatabase;
 import id.pbo.resjus.repository.PenggunaRepository;
 import id.pbo.resjus.repository.PenggunaRepositoryJdbc;
+import id.pbo.resjus.repository.PesananRepository;
+import id.pbo.resjus.repository.PesananRepositoryDatabase;
+import id.pbo.resjus.service.AntreanService;
 import id.pbo.resjus.service.LaporanService;
 import id.pbo.resjus.service.PembayaranService;
 
@@ -37,6 +40,9 @@ public class Main {
                     new PembayaranRepositoryDatabase(koneksi);
             PembayaranService pembayaranService =
                     new PembayaranService(pembayaranRepository);
+            PesananRepository pesananRepository =
+                    new PesananRepositoryDatabase(koneksi);
+            AntreanService antreanService = new AntreanService(pesananRepository);
             PenggunaRepository penggunaRepository =
                     new PenggunaRepositoryJdbc(koneksi);
 
@@ -47,7 +53,8 @@ public class Main {
                     menuRepository,
                     kategoriRepository,
                     laporanService,
-                    pembayaranService);
+                    pembayaranService,
+                    antreanService);
             frame.setVisible(true);
 
         } catch (RuntimeException ex) {

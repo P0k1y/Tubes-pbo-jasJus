@@ -39,6 +39,10 @@ public class PembayaranService {
 
         Objects.requireNonNull(pesanan, "Pesanan tidak boleh null.");
         Objects.requireNonNull(pembayaran, "Objek pembayaran tidak boleh null.");
+        if (!pesanan.getKasir().isAktif()) {
+            throw new SecurityException(
+                    "Akun Kasir tidak aktif dan tidak dapat memproses pembayaran.");
+        }
         if (pesanan.getStatus() != StatusPesanan.DRAFT) {
             throw new IllegalStateException(
                     "Pembayaran hanya dapat diproses untuk pesanan DRAFT.");

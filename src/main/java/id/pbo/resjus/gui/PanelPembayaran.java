@@ -44,6 +44,7 @@ public class PanelPembayaran extends JPanel {
     private final PembayaranService service;
     private Kasir kasirAktif;
     private Pesanan pesanan;
+    private Runnable onPembayaranBerhasil;
     private final NumberFormat rupiah;
 
     private JLabel labelSubtotal;
@@ -79,6 +80,10 @@ public class PanelPembayaran extends JPanel {
 
     public void setKasirAktif(Kasir kasirAktif) {
         this.kasirAktif = kasirAktif;
+    }
+
+    public void setOnPembayaranBerhasil(Runnable onPembayaranBerhasil) {
+        this.onPembayaranBerhasil = onPembayaranBerhasil;
     }
 
     public Kasir getKasirAktif() {
@@ -329,6 +334,9 @@ public class PanelPembayaran extends JPanel {
                         banner.setVisible(false);
                         refreshPesanan();
                         tampilkanStruk(targetPesanan, hasil);
+                        if (onPembayaranBerhasil != null) {
+                            onPembayaranBerhasil.run();
+                        }
                     } catch (InterruptedException e) {
                         Thread.currentThread().interrupt();
                         banner.setVisible(true);

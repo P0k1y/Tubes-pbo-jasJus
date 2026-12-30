@@ -38,6 +38,8 @@ import id.pbo.resjus.repository.LaporanRepository;
 import id.pbo.resjus.repository.MenuRepositoryMemori;
 import id.pbo.resjus.repository.PembayaranRepositoryMemori;
 import id.pbo.resjus.repository.PenggunaRepositoryMemori;
+import id.pbo.resjus.repository.PesananRepositoryMemori;
+import id.pbo.resjus.service.AntreanService;
 import id.pbo.resjus.service.LaporanService;
 import id.pbo.resjus.service.PembayaranService;
 
@@ -251,6 +253,66 @@ class LoginWorkspaceControllerTest {
             tungguRoot(harness.frame, MainFrame.ROOT_LOGIN);
             assertNull(harness.controller.getActiveUser());
             assertEquals(0, harness.frame.getWorkspacePanel().getContentPanel().getPageCount());
+        } finally {
+            harness.dispose();
+        }
+    }
+
+    @Test
+    void loginKasirDanKokiDenganServiceLengkapMendapatNavigasiSesuaiPeranDanLogout() throws Exception {
+        Assumptions.assumeFalse(GraphicsEnvironment.isHeadless());
+
+        PenggunaRepositoryMemori penggunaRepository = new PenggunaRepositoryMemori();
+        Kasir kasir = new Kasir(2, "Sari Kasir", "kasir", Pengguna.hash(PASSWORD), true);
+        Koki koki = new Koki(3, "Dewi Koki", "koki", Pengguna.hash(PASSWORD), true);
+        penggunaRepository.simpan(kasir);
+        penggunaRepository.simpan(koki);
+
+        PembayaranRepositoryMemori bayarRepo = new PembayaranRepositoryMemori();
+        PembayaranService pembayaranService = new PembayaranService(bayarRepo);
+        AntreanService antreanService = new AntreanService(new PesananRepositoryMemori(bayarRepo));
+
+        AtomicReference<Harness> result = new AtomicReference<>();
+        SwingUtilities.invokeAndWait(() -> {
+            MainFrame frame = new MainFrame("ResJus Full Role Test");
+            LoginWorkspaceController controller = new LoginWorkspaceController(
+                    frame,
+                    penggunaRepository,
+                    new MenuRepositoryMemori(),
+                    new KategoriRepositoryMemori(),
+                    new LaporanService(new LaporanRepositoryPalsu()),
+                    pembayaranService,
+                    antreanService);
+            result.set(new Harness(frame, controller));
+        });
+
+        Harness harness = result.get();
+        try {
+            // Kasir: Kasir, Pembayaran, Antrean (tanpa Menu & Laporan).
+            login(harness.controller.getLoginPanel(), "kasir");
+            tungguRoot(harness.frame, MainFrame.ROOT_WORKSPACE);
+            assertEquals(3, harness.frame.getWorkspacePanel().getSidebarPanel().getNavItemCount());
+            assertTrue(harness.frame.getWorkspacePanel().getContentPanel().containsPage("kasir"));
+            assertTrue(harness.frame.getWorkspacePanel().getContentPanel().containsPage("pembayaran"));
+            assertTrue(harness.frame.getWorkspacePanel().getContentPanel().containsPage("antrean"));
+            assertFalse(harness.frame.getWorkspacePanel().getContentPanel().containsPage("menu"));
+            assertFalse(harness.frame.getWorkspacePanel().getContentPanel().containsPage("laporan"));
+
+            SwingUtilities.invokeAndWait(() -> cariTombol(
+                    harness.frame.getWorkspacePanel(), "Keluar").doClick());
+            tungguRoot(harness.frame, MainFrame.ROOT_LOGIN);
+            assertNull(harness.controller.getActiveUser());
+            assertEquals(0, harness.frame.getWorkspacePanel().getContentPanel().getPageCount());
+
+            // Koki: hanya Antrean Dapur.
+            login(harness.controller.getLoginPanel(), "koki");
+            tungguRoot(harness.frame, MainFrame.ROOT_WORKSPACE);
+            assertEquals(1, harness.frame.getWorkspacePanel().getSidebarPanel().getNavItemCount());
+            assertTrue(harness.frame.getWorkspacePanel().getContentPanel().containsPage("antrean"));
+            assertFalse(harness.frame.getWorkspacePanel().getContentPanel().containsPage("kasir"));
+            assertFalse(harness.frame.getWorkspacePanel().getContentPanel().containsPage("pembayaran"));
+            assertFalse(harness.frame.getWorkspacePanel().getContentPanel().containsPage("menu"));
+            assertFalse(harness.frame.getWorkspacePanel().getContentPanel().containsPage("laporan"));
         } finally {
             harness.dispose();
         }

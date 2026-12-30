@@ -69,6 +69,26 @@ public class Pesanan {
         this.status = StatusPesanan.DRAFT;
     }
 
+    /** Factory untuk merekonstruksi pesanan yang sudah tersimpan di database. */
+    public static Pesanan dariDatabase(
+            int idPesanan,
+            Kasir kasir,
+            TipePesanan tipe,
+            String nomorMeja,
+            LocalDateTime waktuPesan,
+            List<DetailPesanan> detail,
+            String catatan,
+            StatusPesanan status,
+            Integer nomorAntrean,
+            LocalDate tanggalAntrean) {
+        Pesanan pesanan = new Pesanan(
+                idPesanan, kasir, tipe, nomorMeja, waktuPesan, detail, catatan);
+        pesanan.status = Objects.requireNonNull(status, "Status pesanan tidak boleh null.");
+        pesanan.nomorAntrean = nomorAntrean;
+        pesanan.tanggalAntrean = tanggalAntrean;
+        return pesanan;
+    }
+
     public void tambahItem(MenuItem menu, int jumlah, String catatanItem) {
         pastikanDraft("menambah item");
         Objects.requireNonNull(menu, "Menu tidak boleh null.");
