@@ -26,6 +26,7 @@ import org.junit.jupiter.api.Test;
 import id.pbo.resjus.gui.LoginPanel;
 import id.pbo.resjus.gui.LoginWorkspaceController;
 import id.pbo.resjus.gui.MainFrame;
+import id.pbo.resjus.gui.koki.ui.PanelAntreanKokiUI;
 import id.pbo.resjus.gui.component.StyledTextField;
 import id.pbo.resjus.model.Admin;
 import id.pbo.resjus.model.Kasir;
@@ -309,6 +310,9 @@ class LoginWorkspaceControllerTest {
             tungguRoot(harness.frame, MainFrame.ROOT_WORKSPACE);
             assertEquals(1, harness.frame.getWorkspacePanel().getSidebarPanel().getNavItemCount());
             assertTrue(harness.frame.getWorkspacePanel().getContentPanel().containsPage("antrean"));
+            assertInstanceOf(
+                    PanelAntreanKokiUI.class,
+                    harness.frame.getWorkspacePanel().getContentPanel().getPage("antrean"));
             assertFalse(harness.frame.getWorkspacePanel().getContentPanel().containsPage("kasir"));
             assertFalse(harness.frame.getWorkspacePanel().getContentPanel().containsPage("pembayaran"));
             assertFalse(harness.frame.getWorkspacePanel().getContentPanel().containsPage("menu"));
