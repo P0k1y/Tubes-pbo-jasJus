@@ -39,7 +39,10 @@ public class AntreanService {
         }
         Integer idKoki = koki.getIdPengguna() > 0 ? koki.getIdPengguna() : null;
         repository.perbaruiStatus(pesanan.getIdPesanan(), StatusPesanan.SIAP, idKoki);
-        pesanan.tandaiSiap();
+        // Hindari perubahan ganda jika repository memori memegang instance pesanan yang sama.
+        if (pesanan.getStatus() != StatusPesanan.SIAP) {
+            pesanan.tandaiSiap();
+        }
     }
 
     public void serahkanPesanan(Pesanan pesanan, Pengguna pengguna) {
@@ -53,6 +56,9 @@ public class AntreanService {
                     "Hanya pesanan berstatus SIAP yang dapat diserahkan.");
         }
         repository.perbaruiStatus(pesanan.getIdPesanan(), StatusPesanan.SELESAI, null);
-        pesanan.tandaiSelesai();
+        // Hindari perubahan ganda jika repository memori memegang instance pesanan yang sama.
+        if (pesanan.getStatus() != StatusPesanan.SELESAI) {
+            pesanan.tandaiSelesai();
+        }
     }
 }

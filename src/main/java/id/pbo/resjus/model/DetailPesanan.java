@@ -52,6 +52,11 @@ public class DetailPesanan {
         return new DetailPesanan(idDetail, menu, jumlah, hargaSatuan, catatan);
     }
 
+    /** Membuat salinan independen detail pesanan untuk snapshot transaksi. */
+    public DetailPesanan salin() {
+        return new DetailPesanan(idDetail, menu, jumlah, hargaSatuan, catatan);
+    }
+
     public BigDecimal hitungSubtotal() {
         return hargaSatuan.multiply(BigDecimal.valueOf(jumlah));
     }

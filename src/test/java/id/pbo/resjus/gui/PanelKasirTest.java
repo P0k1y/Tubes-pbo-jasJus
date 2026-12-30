@@ -1,10 +1,15 @@
 package id.pbo.resjus.gui;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -16,8 +21,10 @@ import id.pbo.resjus.model.Kasir;
 import id.pbo.resjus.model.KategoriMenu;
 import id.pbo.resjus.model.MenuItem;
 import id.pbo.resjus.model.MetodePembayaran;
+import id.pbo.resjus.model.Pesanan;
 import id.pbo.resjus.model.TipePesanan;
 import id.pbo.resjus.repository.MenuRepositoryMemori;
+import id.pbo.resjus.repository.PembayaranRepository;
 import id.pbo.resjus.repository.PembayaranRepositoryMemori;
 import id.pbo.resjus.service.PembayaranService;
 import id.pbo.resjus.service.StrukFormatter;
@@ -167,7 +174,7 @@ class PanelKasirTest {
     @Test
     void kirimKePembayaranMeneruskanPesananDenganIdentitasKasirLogin() throws Exception {
         Fixture f = new Fixture();
-        AtomicReference<id.pbo.resjus.model.Pesanan> diteruskan = new AtomicReference<>();
+        AtomicReference<Pesanan> diteruskan = new AtomicReference<>();
 
         f.tambahItem(f.jus, 2, "tanpa es");
         SwingUtilities.invokeAndWait(() -> {
@@ -180,5 +187,97 @@ class PanelKasirTest {
         assertEquals(1, diteruskan.get().getDetail().size());
         assertEquals(2, diteruskan.get().getDetail().get(0).getJumlah());
         assertEquals(0, f.bayarRepo.semuaPembayaran().size());
+
+        // Pastikan DetailPesanan merupakan snapshot independen dari objek keranjang.
+        assertNotSame(f.panel.getKeranjangItems().get(0), diteruskan.get().getDetail().get(0));
+        SwingUtilities.invokeAndWait(() -> {
+            f.panel.getKeranjangItems().get(0).ubahJumlah(4);
+            f.panel.getKeranjangItems().get(0).setCatatan("ubah setelah kirim");
+        });
+        assertEquals(2, diteruskan.get().getDetail().get(0).getJumlah());
+        assertEquals("tanpa es", diteruskan.get().getDetail().get(0).getCatatan());
+    }
+
+    @Test
+    void kontrolKeranjangTerkunciSaatPembayaranSedangDiproses() throws Exception {
+        MenuRepositoryMemori menuRepo = new MenuRepositoryMemori();
+        KategoriMenu kategori = new KategoriMenu(1, "Minuman");
+        MenuItem jus = new MenuItem(1, "J001", "Jus Jeruk", kategori,
+                new BigDecimal("10000"), 5, true);
+        menuRepo.simpan(jus);
+
+        CountDownLatch mulaiSimpan = new CountDownLatch(1);
+        CountDownLatch lanjutSimpan = new CountDownLatch(1);
+        AtomicReference<Pesanan> pesananTersimpan = new AtomicReference<>();
+        PembayaranRepository repoTertahan = (pesanan, pembayaran) -> {
+            pesananTersimpan.set(pesanan);
+            mulaiSimpan.countDown();
+            try {
+                if (!lanjutSimpan.await(5, TimeUnit.SECONDS)) {
+                    throw new IllegalStateException("Timeout menunggu pelepasan latch pengujian.");
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException("Terinterupsi.", e);
+            }
+            return new PembayaranRepository.HasilSimpan(101, 202, 1, LocalDate.now());
+        };
+
+        AtomicReference<PanelKasir> panelRef = new AtomicReference<>();
+        SwingUtilities.invokeAndWait(() -> {
+            PanelKasir p = new PanelKasir(
+                    menuRepo,
+                    new PembayaranService(repoTertahan),
+                    new Kasir(2, "Budi", "kasir", "hash", true));
+            p.setStrukHandler(data -> {});
+            panelRef.set(p);
+        });
+        PanelKasir panel = panelRef.get();
+
+        SwingUtilities.invokeAndWait(() -> panel.tambahItemLangsung(jus, 2, "normal"));
+        panel.tungguWorkerSelesai();
+        SwingUtilities.invokeAndWait(() -> {
+            panel.getTxtUang().setText("25000");
+            panel.onBayar();
+        });
+
+        assertTrue(mulaiSimpan.await(5, TimeUnit.SECONDS));
+
+        // Selama pembayaran berjalan di SwingWorker, seluruh kontrol keranjang harus terkunci.
+        SwingUtilities.invokeAndWait(() -> {
+            assertTrue(panel.isSedangMembayar());
+            assertFalse(panel.getBtnTambah().isEnabled());
+            assertFalse(panel.getBtnUbah().isEnabled());
+            assertFalse(panel.getBtnHapus().isEnabled());
+            assertFalse(panel.getBtnBatal().isEnabled());
+            assertFalse(panel.getBtnBayar().isEnabled());
+            assertFalse(panel.getBtnLanjut().isEnabled());
+
+            // Pemanggilan programatis tidak boleh mengubah keranjang selama pembayaran berjalan.
+            panel.getTabelKeranjang().setRowSelectionInterval(0, 0);
+            panel.onHapusItem();
+            panel.onBatal();
+            panel.onTambahItem();
+            assertEquals(1, panel.getKeranjangItems().size());
+        });
+
+        // Snapshot detail pesanan independen dari objek keranjang.
+        assertNotSame(panel.getKeranjangItems().get(0), pesananTersimpan.get().getDetail().get(0));
+
+        // Lepas transaksi & pastikan seluruh kontrol kembali aktif.
+        lanjutSimpan.countDown();
+        panel.tungguWorkerSelesai();
+        SwingUtilities.invokeAndWait(() -> {
+            assertFalse(panel.isSedangMembayar());
+            assertTrue(panel.getBtnTambah().isEnabled());
+            assertTrue(panel.getBtnUbah().isEnabled());
+            assertTrue(panel.getBtnHapus().isEnabled());
+            assertTrue(panel.getBtnBatal().isEnabled());
+            assertTrue(panel.getBtnBayar().isEnabled());
+            assertTrue(panel.getBtnLanjut().isEnabled());
+            assertTrue(panel.getKeranjangItems().isEmpty());
+        });
+        assertEquals(2, pesananTersimpan.get().getDetail().get(0).getJumlah());
+        assertEquals("normal", pesananTersimpan.get().getDetail().get(0).getCatatan());
     }
 }

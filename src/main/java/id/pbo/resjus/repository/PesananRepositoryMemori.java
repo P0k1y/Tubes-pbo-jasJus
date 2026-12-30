@@ -54,11 +54,13 @@ public class PesananRepositoryMemori implements PesananRepository {
                 throw new IllegalStateException(
                         "Hanya pesanan DIPROSES yang dapat ditandai SIAP.");
             }
+            target.tandaiSiap();
         } else if (statusBaru == StatusPesanan.SELESAI) {
             if (target.getStatus() != StatusPesanan.SIAP) {
                 throw new IllegalStateException(
                         "Hanya pesanan SIAP yang dapat diserahkan (SELESAI).");
             }
+            target.tandaiSelesai();
         } else {
             throw new IllegalArgumentException(
                     "Perubahan status antrean tidak valid: " + statusBaru);

@@ -78,6 +78,7 @@ public class PanelKasir extends JPanel {
     private Consumer<StrukFormatter.Data> strukHandler;
     private Consumer<Pesanan> onLanjutPembayaran;
     private Runnable onPembayaranBerhasil;
+    private boolean sedangMembayar = false;
     private volatile CountDownLatch workerLatch;
 
     // Komponen pemesanan & keranjang
@@ -88,6 +89,9 @@ public class PanelKasir extends JPanel {
     private JSpinner spnJumlah;
     private StyledTextField txtCatatanItem;
     private ActionButton btnTambah;
+    private ActionButton btnUbah;
+    private ActionButton btnHapus;
+    private ActionButton btnBatal;
     private DefaultTableModel modelKeranjang;
     private StyledTable tabelKeranjang;
     private JLabel lblSubtotal;
@@ -103,6 +107,7 @@ public class PanelKasir extends JPanel {
     private StyledTextField txtUang;
     private StyledTextField txtReferensi;
     private ActionButton btnBayar;
+    private ActionButton btnLanjut;
     private JLabel lblTotal;
     private JLabel lblKembalian;
 
@@ -285,13 +290,13 @@ public class PanelKasir extends JPanel {
         JPanel aksi = new JPanel(new FlowLayout(FlowLayout.LEFT, ResJusTheme.SPACE_8, 0));
         aksi.setOpaque(false);
 
-        ActionButton btnUbah = new ActionButton("Ubah Jumlah", ActionButton.Variant.SECONDARY);
+        btnUbah = new ActionButton("Ubah Jumlah", ActionButton.Variant.SECONDARY);
         btnUbah.addActionListener(e -> onUbahJumlahItem());
 
-        ActionButton btnHapus = new ActionButton("Hapus Item", ActionButton.Variant.SECONDARY);
+        btnHapus = new ActionButton("Hapus Item", ActionButton.Variant.SECONDARY);
         btnHapus.addActionListener(e -> onHapusItem());
 
-        ActionButton btnBatal = new ActionButton("Batal Pesanan", ActionButton.Variant.DANGER);
+        btnBatal = new ActionButton("Batal Pesanan", ActionButton.Variant.DANGER);
         btnBatal.addActionListener(e -> onBatal());
 
         aksi.add(btnUbah);
@@ -394,7 +399,7 @@ public class PanelKasir extends JPanel {
         card.add(Box.createVerticalStrut(ResJusTheme.SPACE_4));
         card.add(lblKembalian);
 
-        ActionButton btnLanjut = new ActionButton("Kirim ke Pembayaran", ActionButton.Variant.SECONDARY);
+        btnLanjut = new ActionButton("Kirim ke Pembayaran", ActionButton.Variant.SECONDARY);
         btnLanjut.setAlignmentX(LEFT_ALIGNMENT);
         btnLanjut.addActionListener(e -> onKirimKePembayaran());
 
@@ -458,6 +463,9 @@ public class PanelKasir extends JPanel {
     }
 
     public void onTambahItem() {
+        if (tolakJikaSedangMembayar()) {
+            return;
+        }
         String kode = txtKode.getText() == null ? "" : txtKode.getText().trim();
         if (kode.isEmpty()) {
             tampilError("Kode menu tidak boleh kosong.");
@@ -543,6 +551,9 @@ public class PanelKasir extends JPanel {
     }
 
     public void onUbahJumlahItem() {
+        if (tolakJikaSedangMembayar()) {
+            return;
+        }
         int row = tabelKeranjang.getSelectedRow();
         if (row < 0) {
             tampilError("Pilih item di keranjang yang ingin diubah jumlahnya.");
@@ -572,6 +583,9 @@ public class PanelKasir extends JPanel {
     }
 
     public void onHapusItem() {
+        if (tolakJikaSedangMembayar()) {
+            return;
+        }
         int row = tabelKeranjang.getSelectedRow();
         if (row < 0) {
             tampilError("Pilih item di keranjang yang ingin dihapus.");
@@ -584,6 +598,9 @@ public class PanelKasir extends JPanel {
     }
 
     public void onBatal() {
+        if (tolakJikaSedangMembayar()) {
+            return;
+        }
         keranjang.clear();
         txtNomorMeja.setText("");
         txtCatatanPesanan.setText("");
@@ -598,6 +615,9 @@ public class PanelKasir extends JPanel {
     }
 
     public void onKirimKePembayaran() {
+        if (tolakJikaSedangMembayar()) {
+            return;
+        }
         if (keranjang.isEmpty()) {
             tampilError("Keranjang masih kosong. Tambahkan item terlebih dahulu.");
             return;
@@ -613,12 +633,15 @@ public class PanelKasir extends JPanel {
                 tipe,
                 txtNomorMeja.getText(),
                 LocalDateTime.now(),
-                new ArrayList<>(keranjang),
+                buatSnapshotKeranjang(),
                 txtCatatanPesanan.getText());
         onLanjutPembayaran.accept(pesananDraft);
     }
 
     public void onBayar() {
+        if (tolakJikaSedangMembayar()) {
+            return;
+        }
         if (keranjang.isEmpty()) {
             tampilError("Keranjang masih kosong. Tambahkan item sebelum membayar.");
             return;
@@ -655,11 +678,10 @@ public class PanelKasir extends JPanel {
                     tipe,
                     txtNomorMeja.getText(),
                     LocalDateTime.now(),
-                    new ArrayList<>(keranjang),
+                    buatSnapshotKeranjang(),
                     txtCatatanPesanan.getText());
 
-            btnBayar.setEnabled(false);
-            btnTambah.setEnabled(false);
+            aturSedangMembayar(true);
 
             SwingWorker<Pembayaran, Void> worker = new SwingWorker<>() {
                 @Override
@@ -688,8 +710,7 @@ public class PanelKasir extends JPanel {
                     } catch (ExecutionException e) {
                         tampilError("Pembayaran gagal: " + pesanAkar(e));
                     } finally {
-                        btnBayar.setEnabled(true);
-                        btnTambah.setEnabled(true);
+                        aturSedangMembayar(false);
                         tandaiWorkerSelesai();
                     }
                 }
@@ -697,6 +718,54 @@ public class PanelKasir extends JPanel {
             jalankanWorker(worker);
         } catch (RuntimeException e) {
             tampilError("Pembayaran gagal: " + e.getMessage());
+        }
+    }
+
+    private List<DetailPesanan> buatSnapshotKeranjang() {
+        List<DetailPesanan> snapshot = new ArrayList<>(keranjang.size());
+        for (DetailPesanan item : keranjang) {
+            snapshot.add(item.salin());
+        }
+        return snapshot;
+    }
+
+    private boolean tolakJikaSedangMembayar() {
+        if (sedangMembayar) {
+            tampilError("Pembayaran sedang diproses. Keranjang tidak dapat diubah.");
+            return true;
+        }
+        return false;
+    }
+
+    private void aturSedangMembayar(boolean sibuk) {
+        this.sedangMembayar = sibuk;
+        boolean aktif = !sibuk;
+
+        cmbTipe.setEnabled(aktif);
+        txtNomorMeja.setEnabled(aktif);
+        txtCatatanPesanan.setEnabled(aktif);
+        txtKode.setEnabled(aktif);
+        spnJumlah.setEnabled(aktif);
+        txtCatatanItem.setEnabled(aktif);
+        btnTambah.setEnabled(aktif);
+        tabelKeranjang.setEnabled(aktif);
+        btnUbah.setEnabled(aktif);
+        btnHapus.setEnabled(aktif);
+        btnBatal.setEnabled(aktif);
+
+        rbTunai.setEnabled(aktif);
+        rbNonTunai.setEnabled(aktif);
+        txtDiskon.setEnabled(aktif);
+        txtUang.setEnabled(aktif);
+        txtReferensi.setEnabled(aktif);
+        btnBayar.setEnabled(aktif);
+        btnLanjut.setEnabled(aktif);
+
+        if (aktif) {
+            aturTipePesanan();
+            aturMetodePembayaran();
+        } else {
+            cmbJenisNonTunai.setEnabled(false);
         }
     }
 
@@ -878,5 +947,33 @@ public class PanelKasir extends JPanel {
 
     StyledComboBox<TipePesanan> getCmbTipe() {
         return cmbTipe;
+    }
+
+    ActionButton getBtnTambah() {
+        return btnTambah;
+    }
+
+    ActionButton getBtnUbah() {
+        return btnUbah;
+    }
+
+    ActionButton getBtnHapus() {
+        return btnHapus;
+    }
+
+    ActionButton getBtnBatal() {
+        return btnBatal;
+    }
+
+    ActionButton getBtnBayar() {
+        return btnBayar;
+    }
+
+    ActionButton getBtnLanjut() {
+        return btnLanjut;
+    }
+
+    boolean isSedangMembayar() {
+        return sedangMembayar;
     }
 }
