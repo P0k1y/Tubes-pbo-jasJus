@@ -36,8 +36,10 @@ import id.pbo.resjus.model.Pengguna;
 import id.pbo.resjus.repository.KategoriRepositoryMemori;
 import id.pbo.resjus.repository.LaporanRepository;
 import id.pbo.resjus.repository.MenuRepositoryMemori;
+import id.pbo.resjus.repository.PembayaranRepositoryMemori;
 import id.pbo.resjus.repository.PenggunaRepositoryMemori;
 import id.pbo.resjus.service.LaporanService;
+import id.pbo.resjus.service.PembayaranService;
 
 class LoginWorkspaceControllerTest {
 
@@ -206,6 +208,49 @@ class LoginWorkspaceControllerTest {
             assertEquals("kasir", harness.controller.getActiveUser().getUsername());
             assertFalse(harness.frame.getWorkspacePanel().getContentPanel().containsPage("menu"));
             assertFalse(harness.frame.getWorkspacePanel().getContentPanel().containsPage("laporan"));
+        } finally {
+            harness.dispose();
+        }
+    }
+
+    @Test
+    void loginKasirDenganPembayaranServiceMembukaHalamanPembayaranDanLogout() throws Exception {
+        Assumptions.assumeFalse(GraphicsEnvironment.isHeadless());
+
+        PenggunaRepositoryMemori penggunaRepository = new PenggunaRepositoryMemori();
+        Kasir kasir = new Kasir(2, "Sari Kasir", "kasir", Pengguna.hash(PASSWORD), true);
+        penggunaRepository.simpan(kasir);
+        PembayaranService pembayaranService = new PembayaranService(new PembayaranRepositoryMemori());
+
+        AtomicReference<Harness> result = new AtomicReference<>();
+        SwingUtilities.invokeAndWait(() -> {
+            MainFrame frame = new MainFrame("ResJus Login Pembayaran Test");
+            LoginWorkspaceController controller = new LoginWorkspaceController(
+                    frame,
+                    penggunaRepository,
+                    new MenuRepositoryMemori(),
+                    new KategoriRepositoryMemori(),
+                    new LaporanService(new LaporanRepositoryPalsu()),
+                    pembayaranService);
+            result.set(new Harness(frame, controller));
+        });
+
+        Harness harness = result.get();
+        try {
+            login(harness.controller.getLoginPanel(), "kasir");
+            tungguRoot(harness.frame, MainFrame.ROOT_WORKSPACE);
+
+            assertEquals("Sari Kasir \u00B7 KASIR", harness.frame.getWorkspacePanel()
+                    .getTopBarPanel().getUserDisplay());
+            assertTrue(harness.frame.getWorkspacePanel().getContentPanel().containsPage("pembayaran"));
+            assertFalse(harness.frame.getWorkspacePanel().getContentPanel().containsPage("menu"));
+            assertFalse(harness.frame.getWorkspacePanel().getContentPanel().containsPage("laporan"));
+
+            SwingUtilities.invokeAndWait(() -> cariTombol(
+                    harness.frame.getWorkspacePanel(), "Keluar").doClick());
+            tungguRoot(harness.frame, MainFrame.ROOT_LOGIN);
+            assertNull(harness.controller.getActiveUser());
+            assertEquals(0, harness.frame.getWorkspacePanel().getContentPanel().getPageCount());
         } finally {
             harness.dispose();
         }

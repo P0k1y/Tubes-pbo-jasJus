@@ -16,11 +16,13 @@ import javax.swing.Timer;
 
 import id.pbo.resjus.gui.component.RoundedPanel;
 import id.pbo.resjus.gui.theme.ResJusTheme;
+import id.pbo.resjus.model.Kasir;
 import id.pbo.resjus.model.Pengguna;
 import id.pbo.resjus.repository.KategoriRepository;
 import id.pbo.resjus.repository.MenuRepository;
 import id.pbo.resjus.repository.PenggunaRepository;
 import id.pbo.resjus.service.LaporanService;
+import id.pbo.resjus.service.PembayaranService;
 
 /**
  * Menghubungkan autentikasi dengan workspace tanpa menaruh aturan navigasi pada
@@ -35,6 +37,7 @@ public class LoginWorkspaceController {
     private final MenuRepository menuRepository;
     private final KategoriRepository kategoriRepository;
     private final LaporanService laporanService;
+    private final PembayaranService pembayaranService;
 
     private Pengguna activeUser;
 
@@ -44,6 +47,22 @@ public class LoginWorkspaceController {
             MenuRepository menuRepository,
             KategoriRepository kategoriRepository,
             LaporanService laporanService) {
+        this(
+                frame,
+                penggunaRepository,
+                menuRepository,
+                kategoriRepository,
+                laporanService,
+                null);
+    }
+
+    public LoginWorkspaceController(
+            MainFrame frame,
+            PenggunaRepository penggunaRepository,
+            MenuRepository menuRepository,
+            KategoriRepository kategoriRepository,
+            LaporanService laporanService,
+            PembayaranService pembayaranService) {
         if (!SwingUtilities.isEventDispatchThread()) {
             throw new IllegalStateException(
                     "LoginWorkspaceController harus dibuat pada Event Dispatch Thread.");
@@ -55,6 +74,7 @@ public class LoginWorkspaceController {
                 kategoriRepository,
                 "KategoriRepository tidak boleh null.");
         this.laporanService = Objects.requireNonNull(laporanService, "LaporanService tidak boleh null.");
+        this.pembayaranService = pembayaranService;
         this.loginPanel = new LoginPanel(
                 Objects.requireNonNull(penggunaRepository, "PenggunaRepository tidak boleh null."),
                 this::onAuthenticated);
@@ -73,6 +93,8 @@ public class LoginWorkspaceController {
             String role = pengguna.getPeran();
             if ("ADMIN".equals(role)) {
                 registerAdminPages(workspace);
+            } else if ("KASIR".equals(role) && pembayaranService != null && pengguna instanceof Kasir kasir) {
+                registerKasirPages(workspace, kasir);
             } else if ("KASIR".equals(role) || "KOKI".equals(role)) {
                 registerUnavailableRolePage(workspace, role);
             } else {
@@ -125,6 +147,20 @@ public class LoginWorkspaceController {
                 "Lihat riwayat, pendapatan LUNAS, dan menu terlaris berdasarkan waktu bayar.",
                 "Ringkasan hanya menghitung pembayaran berstatus LUNAS.",
                 panelLaporan);
+    }
+
+    private void registerKasirPages(WorkspacePanel workspace, Kasir kasir) {
+        PanelPembayaran panelPembayaran = new PanelPembayaran(pembayaranService, null, kasir);
+
+        workspace.registerPage(
+                "pembayaran",
+                "Pembayaran",
+                "Ruang kerja / Pembayaran",
+                "KASIR / POS DESKTOP",
+                "Pembayaran pesanan",
+                "Proses pembayaran tunai atau konfirmasi pembayaran non-tunai (QRIS/Transfer) secara manual.",
+                "Tersimpan langsung ke MySQL tanpa payment gateway; pajak dan service charge sementara Rp0.",
+                panelPembayaran);
     }
 
     private void registerUnavailableRolePage(WorkspacePanel workspace, String role) {
