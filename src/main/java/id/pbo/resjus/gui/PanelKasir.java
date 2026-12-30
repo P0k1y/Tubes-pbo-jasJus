@@ -76,6 +76,7 @@ public class PanelKasir extends JPanel {
 
     private KonfirmasiNonTunaiHandler konfirmasiNonTunaiHandler;
     private Consumer<StrukFormatter.Data> strukHandler;
+    private Consumer<Pesanan> onLanjutPembayaran;
     private Runnable onPembayaranBerhasil;
     private volatile CountDownLatch workerLatch;
 
@@ -155,6 +156,15 @@ public class PanelKasir extends JPanel {
 
     public void setOnPembayaranBerhasil(Runnable callback) {
         this.onPembayaranBerhasil = callback;
+    }
+
+    public void setOnLanjutPembayaran(Consumer<Pesanan> handler) {
+        this.onLanjutPembayaran = handler;
+    }
+
+    public void kosongkanKeranjangSetelahBayar() {
+        resetSetelahBayar();
+        tampilSukses("Pembayaran berhasil dikonfirmasi. Keranjang siap untuk pesanan baru.");
     }
 
     public List<DetailPesanan> getKeranjangItems() {
@@ -384,11 +394,17 @@ public class PanelKasir extends JPanel {
         card.add(Box.createVerticalStrut(ResJusTheme.SPACE_4));
         card.add(lblKembalian);
 
+        ActionButton btnLanjut = new ActionButton("Kirim ke Pembayaran", ActionButton.Variant.SECONDARY);
+        btnLanjut.setAlignmentX(LEFT_ALIGNMENT);
+        btnLanjut.addActionListener(e -> onKirimKePembayaran());
+
         btnBayar = new ActionButton("Bayar & Konfirmasi", ActionButton.Variant.PRIMARY);
         btnBayar.setAlignmentX(LEFT_ALIGNMENT);
         btnBayar.addActionListener(e -> onBayar());
         card.add(Box.createVerticalStrut(ResJusTheme.SPACE_16));
         card.add(btnBayar);
+        card.add(Box.createVerticalStrut(ResJusTheme.SPACE_8));
+        card.add(btnLanjut);
 
         card.add(Box.createVerticalGlue());
         return card;
@@ -579,6 +595,27 @@ public class PanelKasir extends JPanel {
         perbaruiTabelKeranjang();
         perbaruiRingkasan();
         tampilSukses("Pesanan dibatalkan. Keranjang dikosongkan dan tidak ada data yang disimpan.");
+    }
+
+    public void onKirimKePembayaran() {
+        if (keranjang.isEmpty()) {
+            tampilError("Keranjang masih kosong. Tambahkan item terlebih dahulu.");
+            return;
+        }
+        if (onLanjutPembayaran == null) {
+            tampilError("Halaman pembayaran belum terhubung.");
+            return;
+        }
+        TipePesanan tipe = (TipePesanan) cmbTipe.getSelectedItem();
+        Pesanan pesananDraft = new Pesanan(
+                0,
+                kasirAktif,
+                tipe,
+                txtNomorMeja.getText(),
+                LocalDateTime.now(),
+                new ArrayList<>(keranjang),
+                txtCatatanPesanan.getText());
+        onLanjutPembayaran.accept(pesananDraft);
     }
 
     public void onBayar() {

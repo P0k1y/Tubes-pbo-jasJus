@@ -163,4 +163,22 @@ class PanelKasirTest {
         assertEquals(1, f.panel.getKeranjangItems().size());
         assertEquals(0, f.bayarRepo.semuaPembayaran().size());
     }
+
+    @Test
+    void kirimKePembayaranMeneruskanPesananDenganIdentitasKasirLogin() throws Exception {
+        Fixture f = new Fixture();
+        AtomicReference<id.pbo.resjus.model.Pesanan> diteruskan = new AtomicReference<>();
+
+        f.tambahItem(f.jus, 2, "tanpa es");
+        SwingUtilities.invokeAndWait(() -> {
+            f.panel.setOnLanjutPembayaran(diteruskan::set);
+            f.panel.onKirimKePembayaran();
+        });
+
+        assertNotNull(diteruskan.get());
+        assertEquals(2, diteruskan.get().getKasir().getIdPengguna());
+        assertEquals(1, diteruskan.get().getDetail().size());
+        assertEquals(2, diteruskan.get().getDetail().get(0).getJumlah());
+        assertEquals(0, f.bayarRepo.semuaPembayaran().size());
+    }
 }

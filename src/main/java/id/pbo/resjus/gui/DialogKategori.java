@@ -9,17 +9,23 @@ import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.Insets;
 import java.awt.Window;
+import java.awt.event.WindowAdapter;
+import java.awt.event.WindowEvent;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.concurrent.ExecutionException;
+import java.util.function.Consumer;
 
 import javax.swing.Box;
 import javax.swing.BoxLayout;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
+import javax.swing.SwingWorker;
 import javax.swing.table.DefaultTableModel;
 import javax.swing.table.TableColumnModel;
+import javax.swing.JTable;
 
 import id.pbo.resjus.gui.component.ActionButton;
 import id.pbo.resjus.gui.component.AlertBanner;
@@ -62,6 +68,9 @@ public class DialogKategori extends javax.swing.JDialog {
     private ActionButton btnTutup;
 
     private Integer idTerpilih;
+    private SwingWorker<?, ?> workerAktif;
+    private boolean operasiAktif;
+    private boolean dialogDibuang;
 
     public DialogKategori(
             Window owner,
@@ -73,15 +82,21 @@ public class DialogKategori extends javax.swing.JDialog {
 
         this.service = Objects.requireNonNull(service, "KategoriService tidak boleh null.");
 
-        setDefaultCloseOperation(DISPOSE_ON_CLOSE);
+        setDefaultCloseOperation(DO_NOTHING_ON_CLOSE);
+        addWindowListener(new WindowAdapter() {
+            @Override
+            public void windowClosing(WindowEvent event) {
+                tutupDialog();
+            }
+        });
 
         buatKomponen();
         pasangEvent();
-        muatData();
         perbaruiModeForm(false);
+        muatData();
 
-        setMinimumSize(new Dimension(560, 500));
-        setSize(new Dimension(600, 540));
+        setMinimumSize(new Dimension(560, 620));
+        setSize(new Dimension(600, 680));
         setLocationRelativeTo(owner);
     }
 
@@ -135,11 +150,25 @@ public class DialogKategori extends javax.swing.JDialog {
         tabelKategori.setName("tabelKategori");
         tabelKategori.alignRight(COL_ID);
         TableColumnModel columns = tabelKategori.getColumnModel();
+
+        tabelKategori.setAutoResizeMode(JTable.AUTO_RESIZE_LAST_COLUMN);
+
+        columns.getColumn(COL_ID).setMinWidth(48);
         columns.getColumn(COL_ID).setPreferredWidth(64);
-        columns.getColumn(COL_ID).setMaxWidth(84);
-        columns.getColumn(COL_NAMA).setPreferredWidth(380);
+        columns.getColumn(COL_ID).setMaxWidth(76);
+
+        columns.getColumn(COL_NAMA).setMinWidth(120);
+        columns.getColumn(COL_NAMA).setPreferredWidth(260);
 
         JScrollPane scrollTabel = tabelKategori.wrapInScrollPane();
+
+        scrollTabel.setHorizontalScrollBarPolicy(
+                JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
+
+        scrollTabel.setVerticalScrollBarPolicy(
+                JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED);
+
+        scrollTabel.getVerticalScrollBar().setUnitIncrement(16);
         statePanel = new ContentStatePanel();
         statePanel.setName("statePanelKategori");
 
@@ -231,7 +260,7 @@ public class DialogKategori extends javax.swing.JDialog {
             bersihkanForm();
             sembunyikanFeedback();
         });
-        btnTutup.addActionListener(e -> dispose());
+        btnTutup.addActionListener(e -> tutupDialog());
 
         txtNama.addActionListener(e -> {
             if (idTerpilih == null) {
@@ -263,46 +292,48 @@ public class DialogKategori extends javax.swing.JDialog {
     }
 
     private void tambahKategori() {
-        txtNama.setInvalid(false);
-        try {
-            service.tambahKategori(txtNama.getText());
-            muatData();
-            bersihkanForm();
-            tampilkanFeedback("Kategori berhasil ditambahkan.", AlertBanner.Type.SUCCESS);
-        } catch (IllegalArgumentException ex) {
-            txtNama.setInvalid(true);
-            tampilkanFeedback(ex.getMessage(), AlertBanner.Type.ERROR);
-        } catch (IllegalStateException ex) {
-            tampilkanFeedback("Gagal menyimpan kategori: " + ex.getMessage(), AlertBanner.Type.ERROR);
+        if (operasiAktif || dialogDibuang) {
+            return;
         }
+
+        txtNama.setInvalid(false);
+        String nama = txtNama.getText();
+        jalankanMutasi(
+                "Menambahkan kategori...",
+                "Kategori berhasil ditambahkan.",
+                () -> service.tambahKategori(nama),
+                this::tanganiErrorTambah);
     }
 
     private void ubahKategori() {
+        if (operasiAktif || dialogDibuang) {
+            return;
+        }
         if (idTerpilih == null) {
             tampilkanFeedback("Pilih kategori yang ingin diubah.", AlertBanner.Type.WARNING);
             return;
         }
 
         txtNama.setInvalid(false);
-        try {
-            service.ubahKategori(idTerpilih, txtNama.getText());
-            muatData();
-            bersihkanForm();
-            tampilkanFeedback("Perubahan kategori berhasil disimpan.", AlertBanner.Type.SUCCESS);
-        } catch (IllegalArgumentException ex) {
-            txtNama.setInvalid(true);
-            tampilkanFeedback(ex.getMessage(), AlertBanner.Type.ERROR);
-        } catch (IllegalStateException ex) {
-            tampilkanFeedback("Gagal memperbarui kategori: " + ex.getMessage(), AlertBanner.Type.ERROR);
-        }
+        int id = idTerpilih;
+        String nama = txtNama.getText();
+        jalankanMutasi(
+                "Memperbarui kategori...",
+                "Perubahan kategori berhasil disimpan.",
+                () -> service.ubahKategori(id, nama),
+                this::tanganiErrorUbah);
     }
 
     private void hapusKategori() {
+        if (operasiAktif || dialogDibuang) {
+            return;
+        }
         if (idTerpilih == null) {
             tampilkanFeedback("Pilih kategori yang ingin dihapus.", AlertBanner.Type.WARNING);
             return;
         }
 
+        int id = idTerpilih;
         String nama = txtNama.getText().trim();
         String judul = nama.isEmpty()
                 ? "Hapus kategori terpilih?"
@@ -320,61 +351,246 @@ public class DialogKategori extends javax.swing.JDialog {
             return;
         }
 
-        try {
-            service.hapusKategori(idTerpilih);
-            muatData();
-            bersihkanForm();
-            tampilkanFeedback("Kategori berhasil dihapus.", AlertBanner.Type.SUCCESS);
-        } catch (IllegalArgumentException ex) {
-            if (ex.getMessage() != null
-                    && ex.getMessage().toLowerCase(Locale.ROOT).contains("digunakan oleh menu")) {
-                tampilkanFeedback(ex.getMessage(), AlertBanner.Type.ERROR);
-                AppDialog.showError(
-                        this,
-                        "Kategori tidak dapat dihapus",
-                        "Kategori masih digunakan",
-                        ex.getMessage(),
-                        "Pindahkan atau hapus menu pada kategori ini terlebih dahulu.",
-                        "Kembali ke kelola kategori");
-            } else {
-                tampilkanFeedback(ex.getMessage(), AlertBanner.Type.ERROR);
-            }
-        } catch (IllegalStateException ex) {
-            tampilkanFeedback("Gagal menghapus kategori: " + ex.getMessage(), AlertBanner.Type.ERROR);
-        }
+        jalankanMutasi(
+                "Menghapus kategori...",
+                "Kategori berhasil dihapus.",
+                () -> service.hapusKategori(id),
+                this::tanganiErrorHapus);
     }
 
     public void muatData() {
-        try {
-            List<KategoriMenu> daftar = service.semuaKategori();
-            modelTabel.setRowCount(0);
+        if (operasiAktif || dialogDibuang) {
+            return;
+        }
 
-            for (KategoriMenu kategori : daftar) {
-                modelTabel.addRow(new Object[] {
-                        kategori.getIdKategori(),
-                        kategori.getNamaKategori()
-                });
+        mulaiPemuatan("Memuat daftar kategori...");
+    }
+
+    private void mulaiPemuatan(String pesanMemuat) {
+        mulaiOperasi(pesanMemuat);
+        SwingWorker<List<KategoriMenu>, Void> worker = new SwingWorker<>() {
+            @Override
+            protected List<KategoriMenu> doInBackground() {
+                return service.semuaKategori();
             }
 
-            labelRingkasanKategori.setText(daftar.size() + " kategori terdaftar");
-
-            if (daftar.isEmpty()) {
-                statePanel.showEmpty(
-                        "Belum ada kategori",
-                        "Tambahkan kategori baru melalui form di bawah.");
-                listCardLayout.show(listCardArea, CARD_STATE);
-            } else {
-                listCardLayout.show(listCardArea, CARD_TABLE);
+            @Override
+            protected void done() {
+                try {
+                    if (dialogDibuang) {
+                        return;
+                    }
+                    tampilkanDataKategori(get());
+                } catch (InterruptedException exception) {
+                    Thread.currentThread().interrupt();
+                    if (!dialogDibuang) {
+                        tampilkanErrorMuat("Pemuatan kategori terinterupsi.");
+                    }
+                } catch (ExecutionException exception) {
+                    if (!dialogDibuang) {
+                        tampilkanErrorMuat(pesanError(exception.getCause()));
+                    }
+                } finally {
+                    selesaikanWorker(this);
+                }
             }
-        } catch (RuntimeException ex) {
-            modelTabel.setRowCount(0);
-            labelRingkasanKategori.setText("Gagal memuat data kategori");
-            statePanel.showError(
-                    "Daftar kategori tidak dapat dimuat",
-                    ex.getMessage(),
-                    this::muatData);
+        };
+        jalankanWorker(worker);
+    }
+
+    private void jalankanMutasi(
+            String pesanMemuat,
+            String pesanSukses,
+            Runnable operasi,
+            Consumer<Throwable> penanganError) {
+        mulaiOperasi(pesanMemuat);
+        SwingWorker<HasilMutasi, Void> worker = new SwingWorker<>() {
+            @Override
+            protected HasilMutasi doInBackground() {
+                operasi.run();
+                try {
+                    return new HasilMutasi(service.semuaKategori(), null);
+                } catch (RuntimeException exception) {
+                    return new HasilMutasi(null, exception);
+                }
+            }
+
+            @Override
+            protected void done() {
+                try {
+                    if (dialogDibuang) {
+                        return;
+                    }
+
+                    HasilMutasi hasil = get();
+                    bersihkanForm();
+                    if (hasil.errorMuat != null) {
+                        tampilkanErrorMuat(
+                                "Operasi berhasil, tetapi daftar kategori gagal dimuat: "
+                                        + pesanError(hasil.errorMuat));
+                        tampilkanFeedback(
+                                pesanSukses + " Namun daftar kategori tidak dapat diperbarui.",
+                                AlertBanner.Type.ERROR);
+                    } else {
+                        tampilkanDataKategori(hasil.daftar);
+                        tampilkanFeedback(pesanSukses, AlertBanner.Type.SUCCESS);
+                    }
+                } catch (InterruptedException exception) {
+                    Thread.currentThread().interrupt();
+                    pulihkanDaftarSetelahOperasiGagal();
+                    tampilkanFeedback(
+                            "Operasi kategori terinterupsi.",
+                            AlertBanner.Type.ERROR);
+                } catch (ExecutionException exception) {
+                    if (!dialogDibuang) {
+                        pulihkanDaftarSetelahOperasiGagal();
+                        penanganError.accept(exception.getCause());
+                    }
+                } finally {
+                    selesaikanWorker(this);
+                }
+            }
+        };
+        jalankanWorker(worker);
+    }
+
+    private void mulaiOperasi(String pesanMemuat) {
+        operasiAktif = true;
+        perbaruiModeForm(idTerpilih != null);
+        tabelKategori.setEnabled(false);
+        btnReset.setEnabled(false);
+        btnTutup.setEnabled(false);
+        statePanel.showLoading(pesanMemuat, null);
+        listCardLayout.show(listCardArea, CARD_STATE);
+    }
+
+    private void jalankanWorker(SwingWorker<?, ?> worker) {
+        workerAktif = worker;
+        worker.execute();
+    }
+
+    private void selesaikanWorker(SwingWorker<?, ?> worker) {
+        if (workerAktif == worker) {
+            workerAktif = null;
+            operasiAktif = false;
+        }
+        if (!dialogDibuang) {
+            perbaruiModeForm(idTerpilih != null);
+            tabelKategori.setEnabled(true);
+            btnReset.setEnabled(true);
+            btnTutup.setEnabled(true);
+        }
+    }
+
+    private void tampilkanDataKategori(List<KategoriMenu> daftar) {
+        modelTabel.setRowCount(0);
+        for (KategoriMenu kategori : daftar) {
+            modelTabel.addRow(new Object[] {
+                    kategori.getIdKategori(),
+                    kategori.getNamaKategori()
+            });
+        }
+
+        labelRingkasanKategori.setText(daftar.size() + " kategori terdaftar");
+        if (daftar.isEmpty()) {
+            statePanel.showEmpty(
+                    "Belum ada kategori",
+                    "Tambahkan kategori baru melalui form di bawah.");
+            listCardLayout.show(listCardArea, CARD_STATE);
+        } else {
+            listCardLayout.show(listCardArea, CARD_TABLE);
+        }
+    }
+
+    private void tampilkanErrorMuat(String detail) {
+        modelTabel.setRowCount(0);
+        labelRingkasanKategori.setText("Gagal memuat data kategori");
+        statePanel.showError(
+                "Daftar kategori tidak dapat dimuat",
+                detail,
+                this::muatData);
+        listCardLayout.show(listCardArea, CARD_STATE);
+    }
+
+    private void pulihkanDaftarSetelahOperasiGagal() {
+        if (modelTabel.getRowCount() > 0) {
+            statePanel.showEmpty(
+                    "Daftar kategori tersedia",
+                    "Pilih kategori untuk mengubah atau menghapusnya.");
+            listCardLayout.show(listCardArea, CARD_TABLE);
+        } else {
+            statePanel.showEmpty(
+                    "Belum ada kategori",
+                    "Tambahkan kategori baru melalui form di bawah.");
             listCardLayout.show(listCardArea, CARD_STATE);
         }
+    }
+
+    private void tanganiErrorTambah(Throwable error) {
+        if (error instanceof IllegalArgumentException) {
+            txtNama.setInvalid(true);
+            tampilkanFeedback(pesanError(error), AlertBanner.Type.ERROR);
+        } else {
+            tampilkanFeedback(
+                    "Gagal menyimpan kategori: " + pesanError(error),
+                    AlertBanner.Type.ERROR);
+        }
+    }
+
+    private void tanganiErrorUbah(Throwable error) {
+        if (error instanceof IllegalArgumentException) {
+            txtNama.setInvalid(true);
+            tampilkanFeedback(pesanError(error), AlertBanner.Type.ERROR);
+        } else {
+            tampilkanFeedback(
+                    "Gagal memperbarui kategori: " + pesanError(error),
+                    AlertBanner.Type.ERROR);
+        }
+    }
+
+    private void tanganiErrorHapus(Throwable error) {
+        String pesan = pesanError(error);
+        if (error instanceof IllegalArgumentException
+                && pesan.toLowerCase(Locale.ROOT).contains("digunakan oleh menu")) {
+            tampilkanFeedback(pesan, AlertBanner.Type.ERROR);
+            AppDialog.showError(
+                    this,
+                    "Kategori tidak dapat dihapus",
+                    "Kategori masih digunakan",
+                    pesan,
+                    "Pindahkan atau hapus menu pada kategori ini terlebih dahulu.",
+                    "Kembali ke kelola kategori");
+        } else {
+            tampilkanFeedback(
+                    "Gagal menghapus kategori: " + pesan,
+                    AlertBanner.Type.ERROR);
+        }
+    }
+
+    private String pesanError(Throwable error) {
+        if (error == null || error.getMessage() == null || error.getMessage().isBlank()) {
+            return "Terjadi kesalahan yang tidak diketahui.";
+        }
+        return error.getMessage();
+    }
+
+    private void tutupDialog() {
+        if (dialogDibuang) {
+            return;
+        }
+        if (operasiAktif) {
+            tampilkanFeedback(
+                    "Tunggu sampai proses kategori selesai sebelum menutup dialog.",
+                    AlertBanner.Type.WARNING);
+            return;
+        }
+        dispose();
+    }
+
+    @Override
+    public void dispose() {
+        dialogDibuang = true;
+        super.dispose();
     }
 
     private void bersihkanForm() {
@@ -386,13 +602,24 @@ public class DialogKategori extends javax.swing.JDialog {
     }
 
     private void perbaruiModeForm(boolean modeEdit) {
-        btnTambah.setEnabled(!modeEdit);
+        btnTambah.setEnabled(!operasiAktif && !modeEdit);
         btnTambah.setVariant(modeEdit ? ActionButton.Variant.SECONDARY : ActionButton.Variant.PRIMARY);
 
-        btnSimpan.setEnabled(modeEdit);
+        btnSimpan.setEnabled(!operasiAktif && modeEdit);
         btnSimpan.setVariant(modeEdit ? ActionButton.Variant.PRIMARY : ActionButton.Variant.SECONDARY);
 
-        btnHapus.setEnabled(modeEdit);
+        btnHapus.setEnabled(!operasiAktif && modeEdit);
+        txtNama.setEnabled(!operasiAktif);
+    }
+
+    private static final class HasilMutasi {
+        private final List<KategoriMenu> daftar;
+        private final RuntimeException errorMuat;
+
+        private HasilMutasi(List<KategoriMenu> daftar, RuntimeException errorMuat) {
+            this.daftar = daftar;
+            this.errorMuat = errorMuat;
+        }
     }
 
     private void tampilkanFeedback(String pesan, AlertBanner.Type type) {

@@ -9,6 +9,8 @@ import java.math.RoundingMode;
 import java.text.NumberFormat;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
+import java.util.concurrent.ExecutionException;
 
 import javax.swing.Box;
 import javax.swing.BoxLayout;
@@ -18,6 +20,7 @@ import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTextArea;
 import javax.swing.SwingUtilities;
+import javax.swing.SwingWorker;
 
 import id.pbo.resjus.gui.component.ActionButton;
 import id.pbo.resjus.gui.component.AlertBanner;
@@ -26,18 +29,22 @@ import id.pbo.resjus.gui.component.StyledComboBox;
 import id.pbo.resjus.gui.component.StyledTextField;
 import id.pbo.resjus.gui.theme.ResJusTheme;
 import id.pbo.resjus.model.DetailPesanan;
+import id.pbo.resjus.model.Kasir;
 import id.pbo.resjus.model.MetodePembayaran;
 import id.pbo.resjus.model.Pembayaran;
 import id.pbo.resjus.model.PembayaranNonTunai;
 import id.pbo.resjus.model.PembayaranTunai;
 import id.pbo.resjus.model.Pesanan;
+import id.pbo.resjus.model.StatusPesanan;
 import id.pbo.resjus.model.TipePesanan;
 import id.pbo.resjus.service.PembayaranService;
 import id.pbo.resjus.service.StrukFormatter;
 
 public class PanelPembayaran extends JPanel {
     private final PembayaranService service;
+    private Kasir kasirAktif;
     private Pesanan pesanan;
+    private Runnable onPembayaranBerhasil;
     private final NumberFormat rupiah;
 
     private JLabel labelSubtotal;
@@ -50,11 +57,17 @@ public class PanelPembayaran extends JPanel {
     private StyledTextField fieldUangDiterima;
     private StyledTextField fieldReferensi;
     private JTextArea areaPesanan;
+    private ActionButton btnBayar;
     private AlertBanner banner;
 
     public PanelPembayaran(PembayaranService service, Pesanan pesanan) {
-        this.service = service;
+        this(service, pesanan, null);
+    }
+
+    public PanelPembayaran(PembayaranService service, Pesanan pesanan, Kasir kasirAktif) {
+        this.service = Objects.requireNonNull(service, "PembayaranService tidak boleh null.");
         this.pesanan = pesanan;
+        this.kasirAktif = kasirAktif;
         this.rupiah = NumberFormat.getCurrencyInstance(Locale.forLanguageTag("id-ID"));
         rupiah.setMinimumFractionDigits(0);
         rupiah.setMaximumFractionDigits(2);
@@ -65,9 +78,25 @@ public class PanelPembayaran extends JPanel {
         refreshPesanan();
     }
 
+    public void setKasirAktif(Kasir kasirAktif) {
+        this.kasirAktif = kasirAktif;
+    }
+
+    public void setOnPembayaranBerhasil(Runnable onPembayaranBerhasil) {
+        this.onPembayaranBerhasil = onPembayaranBerhasil;
+    }
+
+    public Kasir getKasirAktif() {
+        return kasirAktif;
+    }
+
     public void setPesanan(Pesanan pesanan) {
         this.pesanan = pesanan;
         refreshPesanan();
+    }
+
+    public Pesanan getPesanan() {
+        return pesanan;
     }
 
     private void buildComponents() {
@@ -80,7 +109,7 @@ public class PanelPembayaran extends JPanel {
         pesananHeader.setLayout(new BoxLayout(pesananHeader, BoxLayout.Y_AXIS));
         JLabel judulPesanan = new JLabel("Ringkasan pesanan");
         judulPesanan.setFont(ResJusTheme.fontBold(ResJusTheme.FONT_SIZE_SECTION));
-        labelAntrean = new JLabel("Status: DRAFT");
+        labelAntrean = new JLabel("Status: Menunggu pesanan");
         labelAntrean.setFont(ResJusTheme.fontRegular(ResJusTheme.FONT_SIZE_SM));
         pesananHeader.add(judulPesanan);
         pesananHeader.add(labelAntrean);
@@ -92,7 +121,7 @@ public class PanelPembayaran extends JPanel {
         JScrollPane scroll = new JScrollPane(areaPesanan);
         scroll.setBorder(null);
         panelPesanan.add(scroll, BorderLayout.CENTER);
-        labelSubtotal = new JLabel();
+        labelSubtotal = new JLabel("Subtotal Rp0");
         labelSubtotal.setFont(ResJusTheme.fontBold(ResJusTheme.FONT_SIZE_SECTION));
         panelPesanan.add(labelSubtotal, BorderLayout.SOUTH);
 
@@ -127,12 +156,12 @@ public class PanelPembayaran extends JPanel {
         panelBayar.add(buatField("Uang diterima (Rp)", fieldUangDiterima));
         panelBayar.add(buatField("Kode referensi/bukti", fieldReferensi));
 
-        labelTotal = new JLabel();
+        labelTotal = new JLabel("TOTAL Rp0");
         labelTotal.setFont(ResJusTheme.fontBold(20));
         panelBayar.add(Box.createVerticalStrut(ResJusTheme.SPACE_12));
         panelBayar.add(labelTotal);
 
-        ActionButton btnBayar = new ActionButton("Konfirmasi pembayaran", ActionButton.Variant.PRIMARY);
+        btnBayar = new ActionButton("Konfirmasi pembayaran", ActionButton.Variant.PRIMARY);
         btnBayar.addActionListener(e -> proses());
         btnBayar.setAlignmentX(LEFT_ALIGNMENT);
         panelBayar.add(Box.createVerticalStrut(ResJusTheme.SPACE_12));
@@ -185,9 +214,24 @@ public class PanelPembayaran extends JPanel {
     }
 
     private void refreshPesanan() {
+        // Tarif pajak & service charge sementara ditetapkan Rp0 hingga disepakati kelompok.
+        fieldPajak.setEditable(false);
+        fieldService.setEditable(false);
+        fieldPajak.setText("0");
+        fieldService.setText("0");
+
         if (pesanan == null) {
+            areaPesanan.setText(
+                    "Belum ada pesanan aktif untuk dibayar.\n\n"
+                            + "Pesanan dari alur Kasir akan tampil di sini setelah dibuat.");
+            areaPesanan.setCaretPosition(0);
+            labelSubtotal.setText("Subtotal Rp0");
+            labelAntrean.setText("Status: Menunggu pesanan dari Kasir");
+            labelTotal.setText("TOTAL Rp0");
+            btnBayar.setEnabled(false);
             return;
         }
+
         StringBuilder teks = new StringBuilder();
         teks.append("Tipe: ").append(pesanan.getTipe()).append('\n');
         if (pesanan.getNomorMeja() != null) {
@@ -204,12 +248,7 @@ public class PanelPembayaran extends JPanel {
         labelSubtotal.setText("Subtotal " + rupiah.format(pesanan.hitungSubtotal()));
         labelAntrean.setText("Status: " + pesanan.getStatus()
                 + (pesanan.getNomorAntrean() == null ? "" : " · Antrean " + pesanan.getNomorAntrean()));
-
-        // Tarif pajak & service charge sementara ditetapkan Rp0 hingga disepakati kelompok.
-        fieldPajak.setEditable(false);
-        fieldService.setEditable(false);
-        fieldPajak.setText("0");
-        fieldService.setText("0");
+        btnBayar.setEnabled(pesanan.getStatus() == StatusPesanan.DRAFT);
         hitungPreview();
     }
 
@@ -220,10 +259,8 @@ public class PanelPembayaran extends JPanel {
         }
         try {
             BigDecimal diskonPersen = parse(fieldDiskon.getText());
-            BigDecimal pajak = parse(fieldPajak.getText());
-            BigDecimal service = pesanan.getTipe() == TipePesanan.TAKEAWAY
-                    ? BigDecimal.ZERO
-                    : parse(fieldService.getText());
+            BigDecimal pajak = BigDecimal.ZERO;
+            BigDecimal service = BigDecimal.ZERO;
             BigDecimal subtotal = pesanan.hitungSubtotal();
             BigDecimal nominalDiskon = subtotal.multiply(diskonPersen)
                     .divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
@@ -237,8 +274,22 @@ public class PanelPembayaran extends JPanel {
     }
 
     private void proses() {
+        if (pesanan == null) {
+            banner.setVisible(true);
+            banner.setAlert("Belum ada pesanan aktif untuk dibayar.", AlertBanner.Type.ERROR);
+            return;
+        }
+        if (kasirAktif != null && kasirAktif.getIdPengguna() <= 0) {
+            banner.setVisible(true);
+            banner.setAlert(
+                    "Identitas kasir belum terhubung dengan akun database yang valid.",
+                    AlertBanner.Type.ERROR);
+            return;
+        }
+
         try {
             BigDecimal totalPreview = hitungPreview();
+            BigDecimal diskonPersen = parse(fieldDiskon.getText());
             MetodePembayaran metode = (MetodePembayaran) comboMetode.getSelectedItem();
             Pembayaran objekPembayaran;
 
@@ -259,28 +310,58 @@ public class PanelPembayaran extends JPanel {
                         metode, fieldReferensi.getText(), dikonfirmasi);
             }
 
-            BigDecimal serviceCharge = pesanan.getTipe() == TipePesanan.TAKEAWAY
+            Pesanan targetPesanan = pesanan;
+            BigDecimal serviceCharge = targetPesanan.getTipe() == TipePesanan.TAKEAWAY
                     ? BigDecimal.ZERO
-                    : parse(fieldService.getText());
+                    : BigDecimal.ZERO;
 
-            Pembayaran hasil = service.prosesPembayaran(
-                    pesanan,
-                    objekPembayaran,
-                    parse(fieldDiskon.getText()),
-                    parse(fieldPajak.getText()),
-                    serviceCharge);
+            btnBayar.setEnabled(false);
+            SwingWorker<Pembayaran, Void> worker = new SwingWorker<>() {
+                @Override
+                protected Pembayaran doInBackground() {
+                    return service.prosesPembayaran(
+                            targetPesanan,
+                            objekPembayaran,
+                            diskonPersen,
+                            BigDecimal.ZERO,
+                            serviceCharge);
+                }
 
-            banner.setVisible(false);
-            refreshPesanan();
-            tampilkanStruk(hasil);
+                @Override
+                protected void done() {
+                    try {
+                        Pembayaran hasil = get();
+                        banner.setVisible(false);
+                        refreshPesanan();
+                        tampilkanStruk(targetPesanan, hasil);
+                        if (onPembayaranBerhasil != null) {
+                            onPembayaranBerhasil.run();
+                        }
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        banner.setVisible(true);
+                        banner.setAlert("Pembayaran dibatalkan.", AlertBanner.Type.ERROR);
+                        btnBayar.setEnabled(targetPesanan.getStatus() == StatusPesanan.DRAFT);
+                    } catch (ExecutionException e) {
+                        Throwable cause = e.getCause();
+                        String pesan = cause != null && cause.getMessage() != null
+                                ? cause.getMessage()
+                                : e.getMessage();
+                        banner.setVisible(true);
+                        banner.setAlert("Pembayaran gagal: " + pesan, AlertBanner.Type.ERROR);
+                        btnBayar.setEnabled(targetPesanan.getStatus() == StatusPesanan.DRAFT);
+                    }
+                }
+            };
+            worker.execute();
         } catch (RuntimeException e) {
             banner.setVisible(true);
             banner.setAlert("Pembayaran gagal: " + e.getMessage(), AlertBanner.Type.ERROR);
         }
     }
 
-    private void tampilkanStruk(Pembayaran pembayaran) {
-        List<StrukFormatter.Item> items = pesanan.getDetail().stream()
+    private void tampilkanStruk(Pesanan targetPesanan, Pembayaran pembayaran) {
+        List<StrukFormatter.Item> items = targetPesanan.getDetail().stream()
                 .map(detail -> new StrukFormatter.Item(
                         detail.getMenu().getKodeMenu(),
                         detail.getMenu().getNama(),
@@ -290,11 +371,11 @@ public class PanelPembayaran extends JPanel {
                 .toList();
 
         StrukFormatter.Data data = new StrukFormatter.Data(
-                String.valueOf(pesanan.getNomorAntrean()),
-                pesanan.getWaktuPesan(),
-                pesanan.getKasir(),
-                pesanan.getTipe().name(),
-                pesanan.getNomorMeja(),
+                String.valueOf(targetPesanan.getNomorAntrean()),
+                targetPesanan.getWaktuPesan(),
+                targetPesanan.getKasir(),
+                targetPesanan.getTipe().name(),
+                targetPesanan.getNomorMeja(),
                 items,
                 pembayaran.getSubtotal(),
                 pembayaran.getDiskonNominal(),

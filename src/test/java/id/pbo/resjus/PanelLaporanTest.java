@@ -40,7 +40,9 @@ class PanelLaporanTest {
         SwingUtilities.invokeAndWait(() -> hasil.set(new PanelLaporan(
                 new LaporanService(repository))));
 
-        return hasil.get();
+        PanelLaporan panel = hasil.get();
+        tungguPemuatan(panel);
+        return panel;
     }
 
     @Test
@@ -62,10 +64,29 @@ class PanelLaporanTest {
         PanelLaporan panel = buatPanel(repository);
 
         SwingUtilities.invokeAndWait(panel::muatLaporan);
+        tungguPemuatan(panel);
 
         assertEquals(2, repository.jumlahCariTransaksi);
         assertEquals(2, repository.jumlahHitungPendapatan);
         assertEquals(2, repository.jumlahCariMenuTerlaris);
+    }
+
+    @Test
+    void pemuatanAwalRepositoryBerjalanDiLuarEdt() throws Exception {
+        AtomicReference<Boolean> dipanggilDiEdt = new AtomicReference<>(true);
+        RepositoryLaporanPalsu repository = new RepositoryLaporanPalsu() {
+            @Override
+            public List<LaporanTransaksi> cariTransaksi(
+                    LocalDate tanggalAwal,
+                    LocalDate tanggalAkhir) {
+                dipanggilDiEdt.set(SwingUtilities.isEventDispatchThread());
+                return super.cariTransaksi(tanggalAwal, tanggalAkhir);
+            }
+        };
+
+        buatPanel(repository);
+
+        assertFalse(dipanggilDiEdt.get());
     }
 
     @Test
@@ -180,8 +201,9 @@ class PanelLaporanTest {
             btnFilter.doClick();
 
             assertFalse(banner.isVisible());
-            assertEquals(2, repository.jumlahCariTransaksi);
         });
+        tungguPemuatan(panel);
+        assertEquals(2, repository.jumlahCariTransaksi);
     }
 
     @Test
@@ -236,6 +258,19 @@ class PanelLaporanTest {
                 layoutAnak((Container) child);
             }
         }
+    }
+
+    private static void tungguPemuatan(PanelLaporan panel) throws Exception {
+        long batasWaktu = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(5);
+        while (System.nanoTime() < batasWaktu) {
+            AtomicReference<Boolean> sedangMemuat = new AtomicReference<>(true);
+            SwingUtilities.invokeAndWait(() -> sedangMemuat.set(panel.isLoadingData()));
+            if (!sedangMemuat.get()) {
+                return;
+            }
+            Thread.sleep(10);
+        }
+        fail("Pemuatan laporan tidak selesai sebelum batas waktu.");
     }
 
     private static class RepositoryLaporanPalsu
