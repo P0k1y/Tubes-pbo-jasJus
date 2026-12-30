@@ -8,6 +8,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.awt.Component;
+import java.awt.Container;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -19,6 +21,7 @@ import javax.swing.SwingUtilities;
 
 import org.junit.jupiter.api.Test;
 
+import id.pbo.resjus.gui.component.ActionButton;
 import id.pbo.resjus.model.Kasir;
 import id.pbo.resjus.model.KategoriMenu;
 import id.pbo.resjus.model.MenuItem;
@@ -72,6 +75,308 @@ class PanelKasirTest {
             SwingUtilities.invokeAndWait(() -> panel.tambahItemLangsung(menu, jumlah, catatan));
             tungguDanFlushEdt();
         }
+
+        void cariKatalog(String kataKunci) throws Exception {
+            SwingUtilities.invokeAndWait(() -> panel.getTxtCariKatalog().setText(kataKunci));
+            TimeUnit.MILLISECONDS.sleep(350);
+            tungguDanFlushEdt();
+        }
+    }
+
+    @Test
+    void katalogMemuatMenuDariRepositoryDanMenampilkanDetailUtama() throws Exception {
+        Fixture f = new Fixture();
+        f.tungguDanFlushEdt();
+
+        SwingUtilities.invokeAndWait(() -> {
+            assertEquals(1, f.panel.getTabelKatalog().getRowCount());
+            assertEquals("J001", f.panel.getTabelKatalog().getValueAt(0, 0));
+            assertEquals("Jus Jeruk", f.panel.getTabelKatalog().getValueAt(0, 1));
+            assertTrue(f.panel.getTabelKatalog().getValueAt(0, 2).toString().contains("10.000"));
+            assertEquals(5, f.panel.getTabelKatalog().getValueAt(0, 3));
+            assertEquals("Tersedia", f.panel.getTabelKatalog().getValueAt(0, 4));
+            assertTrue(f.panel.isKatalogDimuat());
+        });
+    }
+
+    @Test
+    void pencarianKatalogMendukungNamaDanKode() throws Exception {
+        Fixture f = new Fixture();
+        f.tungguDanFlushEdt();
+
+        f.cariKatalog("jeruk");
+        SwingUtilities.invokeAndWait(() -> {
+            assertEquals(1, f.panel.getTabelKatalog().getRowCount());
+            assertEquals("J001", f.panel.getTabelKatalog().getValueAt(0, 0));
+        });
+
+        f.cariKatalog("J001");
+        SwingUtilities.invokeAndWait(() -> {
+            assertEquals(1, f.panel.getTabelKatalog().getRowCount());
+            assertEquals("Jus Jeruk", f.panel.getTabelKatalog().getValueAt(0, 1));
+        });
+
+        f.cariKatalog("menu-tidak-ada");
+        SwingUtilities.invokeAndWait(() -> {
+            assertEquals(0, f.panel.getTabelKatalog().getRowCount());
+            assertEquals(
+                    id.pbo.resjus.gui.component.ContentStatePanel.State.EMPTY,
+                    f.panel.getStateKatalog().getState());
+            assertEquals("Menu tidak ditemukan", f.panel.getStateKatalog().getTitleText());
+        });
+    }
+
+    @Test
+    void gagalMuatKatalogDapatDicobaLagiTanpaFallbackData() throws Exception {
+        MenuRepositoryMemori data = new MenuRepositoryMemori();
+        MenuItem jus = buatMenu(1, "J001", "Jus Jeruk", 5, true);
+        data.simpan(jus);
+        AtomicInteger percobaan = new AtomicInteger();
+        MenuRepository repoGagalSekali = new MenuRepository() {
+            @Override
+            public List<MenuItem> semuaMenu() {
+                if (percobaan.getAndIncrement() == 0) {
+                    throw new IllegalStateException("database tidak tersedia");
+                }
+                return data.semuaMenu();
+            }
+
+            @Override
+            public MenuItem cariKode(String kode) {
+                return data.cariKode(kode);
+            }
+
+            @Override
+            public List<MenuItem> cari(String kataKunci) {
+                return data.cari(kataKunci);
+            }
+
+            @Override
+            public void simpan(MenuItem menu) {
+                data.simpan(menu);
+            }
+
+            @Override
+            public void perbarui(MenuItem menu) {
+                data.perbarui(menu);
+            }
+
+            @Override
+            public boolean digunakanDalamPesanan(int idMenu) {
+                return data.digunakanDalamPesanan(idMenu);
+            }
+
+            @Override
+            public void hapus(String kode) {
+                data.hapus(kode);
+            }
+        };
+        PanelKasir panel = buatPanel(repoGagalSekali);
+        panel.tungguWorkerSelesai();
+        SwingUtilities.invokeAndWait(() -> {
+            assertEquals(
+                    id.pbo.resjus.gui.component.ContentStatePanel.State.ERROR,
+                    panel.getStateKatalog().getState());
+            assertEquals(0, panel.getTabelKatalog().getRowCount());
+        });
+
+        SwingUtilities.invokeAndWait(() -> {
+            ActionButton tombolCobaLagi = cariTombolCobaLagi(panel.getStateKatalog());
+            assertNotNull(tombolCobaLagi);
+            tombolCobaLagi.doClick();
+        });
+        panel.tungguWorkerSelesai();
+        SwingUtilities.invokeAndWait(() -> {
+            assertEquals(1, panel.getTabelKatalog().getRowCount());
+            assertEquals("J001", panel.getTabelKatalog().getValueAt(0, 0));
+            assertTrue(panel.isKatalogDimuat());
+        });
+    }
+
+    @Test
+    void menuHabisAtauTidakTersediaTidakDapatDitambahkanDariKatalog() throws Exception {
+        MenuRepositoryMemori data = new MenuRepositoryMemori();
+        MenuItem habis = buatMenu(1, "J001", "Jus Habis", 0, true);
+        MenuItem nonaktif = buatMenu(2, "J002", "Jus Nonaktif", 4, false);
+        data.simpan(habis);
+        data.simpan(nonaktif);
+        PanelKasir panel = buatPanel(data);
+        panel.tungguWorkerSelesai();
+
+        SwingUtilities.invokeAndWait(() -> {
+            assertEquals("Habis", panel.getTabelKatalog().getValueAt(0, 4));
+            assertEquals("Tidak tersedia", panel.getTabelKatalog().getValueAt(1, 4));
+            panel.getTabelKatalog().setRowSelectionInterval(0, 0);
+            assertFalse(panel.getBtnTambah().isEnabled());
+            panel.onTambahItem();
+            assertTrue(panel.getKeranjangItems().isEmpty());
+            panel.getTabelKatalog().setRowSelectionInterval(1, 1);
+            assertFalse(panel.getBtnTambah().isEnabled());
+            panel.onTambahItem();
+            assertTrue(panel.getKeranjangItems().isEmpty());
+        });
+    }
+
+    @Test
+    void menuTerpilihMasukKeranjangDenganJumlahCatatanDanTotalYangBenar() throws Exception {
+        Fixture f = new Fixture();
+        f.tungguDanFlushEdt();
+
+        SwingUtilities.invokeAndWait(() -> {
+            f.panel.getTabelKatalog().setRowSelectionInterval(0, 0);
+            assertTrue(f.panel.getLblMenuTerpilih().getText().contains("Jus Jeruk"));
+            f.panel.getSpnJumlah().setValue(2);
+            f.panel.getTxtCatatanItem().setText("tanpa gula");
+            f.panel.getBtnTambah().doClick();
+        });
+        f.tungguDanFlushEdt();
+
+        SwingUtilities.invokeAndWait(() -> {
+            assertEquals(1, f.panel.getKeranjangItems().size());
+            assertEquals(2, f.panel.getKeranjangItems().get(0).getJumlah());
+            assertEquals("tanpa gula", f.panel.getKeranjangItems().get(0).getCatatan());
+            assertEquals(0, f.panel.hitungSubtotalKeranjang().compareTo(new BigDecimal("20000")));
+        });
+    }
+
+    @Test
+    void hasilPencarianLamaTidakMenimpaHasilTerbaru() throws Exception {
+        MenuRepositoryMemori data = new MenuRepositoryMemori();
+        data.simpan(buatMenu(1, "J001", "Jus Jeruk", 5, true));
+        data.simpan(buatMenu(2, "J002", "Es Teh", 5, true));
+        CountDownLatch pencarianLamaDimulai = new CountDownLatch(1);
+        CountDownLatch lanjutkanPencarianLama = new CountDownLatch(1);
+        CountDownLatch pencarianLamaSelesai = new CountDownLatch(1);
+        MenuRepository repoTertahan = new MenuRepository() {
+            @Override
+            public List<MenuItem> semuaMenu() {
+                return data.semuaMenu();
+            }
+
+            @Override
+            public MenuItem cariKode(String kode) {
+                return data.cariKode(kode);
+            }
+
+            @Override
+            public List<MenuItem> cari(String kataKunci) {
+                if ("lama".equalsIgnoreCase(kataKunci)) {
+                    pencarianLamaDimulai.countDown();
+                    try {
+                        if (!lanjutkanPencarianLama.await(5, TimeUnit.SECONDS)) {
+                            throw new IllegalStateException("Timeout menunggu pencarian lama.");
+                        }
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        throw new IllegalStateException("Pencarian lama terinterupsi.", e);
+                    } finally {
+                        pencarianLamaSelesai.countDown();
+                    }
+                }
+                return data.cari(kataKunci);
+            }
+
+            @Override
+            public void simpan(MenuItem menu) {
+                data.simpan(menu);
+            }
+
+            @Override
+            public void perbarui(MenuItem menu) {
+                data.perbarui(menu);
+            }
+
+            @Override
+            public boolean digunakanDalamPesanan(int idMenu) {
+                return data.digunakanDalamPesanan(idMenu);
+            }
+
+            @Override
+            public void hapus(String kode) {
+                data.hapus(kode);
+            }
+        };
+        PanelKasir panel = buatPanel(repoTertahan);
+        panel.tungguWorkerSelesai();
+
+        SwingUtilities.invokeAndWait(() -> panel.getTxtCariKatalog().setText("lama"));
+        assertTrue(pencarianLamaDimulai.await(5, TimeUnit.SECONDS));
+        SwingUtilities.invokeAndWait(() -> panel.getTxtCariKatalog().setText("J002"));
+        TimeUnit.MILLISECONDS.sleep(350);
+        panel.tungguWorkerSelesai();
+        SwingUtilities.invokeAndWait(() -> {
+            assertEquals(1, panel.getTabelKatalog().getRowCount());
+            assertEquals("J002", panel.getTabelKatalog().getValueAt(0, 0));
+        });
+
+        lanjutkanPencarianLama.countDown();
+        assertTrue(pencarianLamaSelesai.await(5, TimeUnit.SECONDS));
+        SwingUtilities.invokeAndWait(() -> {
+        });
+        SwingUtilities.invokeAndWait(() -> {
+            assertEquals(1, panel.getTabelKatalog().getRowCount());
+            assertEquals("J002", panel.getTabelKatalog().getValueAt(0, 0));
+        });
+    }
+
+    @Test
+    void inputKodeManualTetapMenambahkanMenuKeKeranjang() throws Exception {
+        Fixture f = new Fixture();
+        f.tungguDanFlushEdt();
+
+        SwingUtilities.invokeAndWait(() -> {
+            f.panel.getTxtKode().setText("J001");
+            f.panel.getSpnJumlah().setValue(1);
+            f.panel.getBtnTambah().doClick();
+        });
+        f.tungguDanFlushEdt();
+
+        assertEquals(1, f.panel.getKeranjangItems().size());
+        assertEquals("J001", f.panel.getKeranjangItems().get(0).getMenu().getKodeMenu());
+    }
+
+    private static MenuItem buatMenu(
+            int id, String kode, String nama, int stok, boolean tersedia) {
+        return new MenuItem(
+                id,
+                kode,
+                nama,
+                new KategoriMenu(1, "Minuman"),
+                new BigDecimal("10000"),
+                stok,
+                tersedia);
+    }
+
+    private static PanelKasir buatPanel(MenuRepository menuRepository) throws Exception {
+        AtomicReference<PanelKasir> ref = new AtomicReference<>();
+        SwingUtilities.invokeAndWait(() -> {
+            PanelKasir panel = new PanelKasir(
+                    menuRepository,
+                    new PembayaranService(new PembayaranRepositoryMemori()),
+                    new Kasir(2, "Budi", "kasir", "hash", true));
+            panel.setStrukHandler(data -> {
+            });
+            ref.set(panel);
+        });
+        return ref.get();
+    }
+
+    private static ActionButton cariTombolCobaLagi(Component komponen) {
+        if (komponen instanceof ActionButton) {
+            ActionButton tombol = (ActionButton) komponen;
+            if ("Coba lagi".equalsIgnoreCase(tombol.getText())) {
+                return tombol;
+            }
+        }
+        if (komponen instanceof Container) {
+            for (Component anak : ((Container) komponen).getComponents()) {
+                ActionButton hasil = cariTombolCobaLagi(anak);
+                if (hasil != null) {
+                    return hasil;
+                }
+            }
+        }
+        return null;
     }
 
     @Test
@@ -313,6 +618,8 @@ class PanelKasirTest {
 
                 // Kontrol harus terkunci selama pencarian.
                 assertFalse(panel.getBtnTambah().isEnabled());
+                assertFalse(panel.getTxtCariKatalog().isEnabled());
+                assertFalse(panel.getTabelKatalog().isEnabled());
                 assertFalse(panel.getBtnBayar().isEnabled());
                 assertFalse(panel.getBtnLanjut().isEnabled());
 
@@ -340,6 +647,8 @@ class PanelKasirTest {
 
             // Kontrol kembali aktif setelah pencarian selesai.
             assertTrue(panel.getBtnTambah().isEnabled());
+            assertTrue(panel.getTxtCariKatalog().isEnabled());
+            assertTrue(panel.getTabelKatalog().isEnabled());
             assertTrue(panel.getBtnBayar().isEnabled());
             assertTrue(panel.getBtnLanjut().isEnabled());
 
@@ -405,6 +714,8 @@ class PanelKasirTest {
         SwingUtilities.invokeAndWait(() -> {
             assertTrue(panel.isSedangMembayar());
             assertFalse(panel.getBtnTambah().isEnabled());
+            assertFalse(panel.getTxtCariKatalog().isEnabled());
+            assertFalse(panel.getTabelKatalog().isEnabled());
             assertFalse(panel.getBtnUbah().isEnabled());
             assertFalse(panel.getBtnHapus().isEnabled());
             assertFalse(panel.getBtnBatal().isEnabled());
