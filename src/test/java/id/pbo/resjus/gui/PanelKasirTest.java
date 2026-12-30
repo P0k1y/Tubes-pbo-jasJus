@@ -12,6 +12,8 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.List;
+import id.pbo.resjus.repository.MenuRepository;
 
 import javax.swing.SwingUtilities;
 
@@ -199,6 +201,160 @@ class PanelKasirTest {
     }
 
     @Test
+    void pembayaranDitolakSaatPencarianMenuMasihBerlangsung() throws Exception {
+        MenuRepositoryMemori dataMenu = new MenuRepositoryMemori();
+
+        KategoriMenu kategori = new KategoriMenu(1, "Minuman");
+
+        MenuItem jus = new MenuItem(1, "J001", "Jus Jeruk", kategori,
+                new BigDecimal("10000"), 5, true);
+
+        MenuItem teh = new MenuItem(2, "J002", "Es Teh", kategori,
+                new BigDecimal("5000"), 5, true);
+
+        dataMenu.simpan(jus);
+        dataMenu.simpan(teh);
+
+        CountDownLatch mulaiPencarian = new CountDownLatch(1);
+        CountDownLatch lanjutPencarian = new CountDownLatch(1);
+
+        MenuRepository menuRepoTertahan = new MenuRepository() {
+            @Override
+            public List<MenuItem> semuaMenu() {
+                return dataMenu.semuaMenu();
+            }
+
+            @Override
+            public MenuItem cariKode(String kode) {
+                if ("J002".equalsIgnoreCase(kode)) {
+                    mulaiPencarian.countDown();
+
+                    try {
+                        if (!lanjutPencarian.await(5, TimeUnit.SECONDS)) {
+                            throw new IllegalStateException(
+                                    "Timeout menunggu pencarian menu.");
+                        }
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        throw new IllegalStateException(
+                                "Pencarian menu terinterupsi.", e);
+                    }
+                }
+
+                return dataMenu.cariKode(kode);
+            }
+
+            @Override
+            public List<MenuItem> cari(String kataKunci) {
+                return dataMenu.cari(kataKunci);
+            }
+
+            @Override
+            public void simpan(MenuItem menu) {
+                dataMenu.simpan(menu);
+            }
+
+            @Override
+            public void perbarui(MenuItem menu) {
+                dataMenu.perbarui(menu);
+            }
+
+            @Override
+            public boolean digunakanDalamPesanan(int idMenu) {
+                return dataMenu.digunakanDalamPesanan(idMenu);
+            }
+
+            @Override
+            public void hapus(String kode) {
+                dataMenu.hapus(kode);
+            }
+        };
+
+        PembayaranRepositoryMemori pembayaranRepo = new PembayaranRepositoryMemori();
+
+        AtomicReference<PanelKasir> panelRef = new AtomicReference<>();
+        AtomicReference<Pesanan> pesananDiteruskan = new AtomicReference<>();
+
+        SwingUtilities.invokeAndWait(() -> {
+            PanelKasir panel = new PanelKasir(
+                    menuRepoTertahan,
+                    new PembayaranService(pembayaranRepo),
+                    new Kasir(2, "Budi", "kasir", "hash", true));
+
+            panel.setStrukHandler(data -> {
+            });
+            panel.setOnLanjutPembayaran(pesananDiteruskan::set);
+
+            panelRef.set(panel);
+        });
+
+        PanelKasir panel = panelRef.get();
+
+        // Masukkan item pertama ke keranjang.
+        SwingUtilities.invokeAndWait(() -> panel.tambahItemLangsung(jus, 1, null));
+
+        panel.tungguWorkerSelesai();
+        SwingUtilities.invokeAndWait(() -> {
+        });
+
+        // Mulai pencarian item kedua dan tahan proses repository.
+        SwingUtilities.invokeAndWait(() -> {
+            panel.getTxtUang().setText("20000");
+            panel.tambahItemLangsung(teh, 1, null);
+        });
+
+        try {
+            assertTrue(
+                    mulaiPencarian.await(5, TimeUnit.SECONDS),
+                    "Pencarian menu kedua seharusnya sudah dimulai.");
+
+            SwingUtilities.invokeAndWait(() -> {
+                assertTrue(panel.isSedangMencariMenu());
+
+                // Kontrol harus terkunci selama pencarian.
+                assertFalse(panel.getBtnTambah().isEnabled());
+                assertFalse(panel.getBtnBayar().isEnabled());
+                assertFalse(panel.getBtnLanjut().isEnabled());
+
+                // Pembayaran dan penerusan pesanan harus ditolak.
+                panel.onBayar();
+                panel.onKirimKePembayaran();
+
+                assertEquals(1, panel.getKeranjangItems().size());
+                assertEquals(
+                        0,
+                        panel.hitungSubtotalKeranjang()
+                                .compareTo(new BigDecimal("10000")));
+            });
+
+            assertTrue(pembayaranRepo.semuaPembayaran().isEmpty());
+            assertTrue(pesananDiteruskan.get() == null);
+        } finally {
+            // Pastikan worker tidak tertahan jika assertion gagal.
+            lanjutPencarian.countDown();
+        }
+
+        panel.tungguWorkerSelesai();
+        SwingUtilities.invokeAndWait(() -> {
+            assertFalse(panel.isSedangMencariMenu());
+
+            // Kontrol kembali aktif setelah pencarian selesai.
+            assertTrue(panel.getBtnTambah().isEnabled());
+            assertTrue(panel.getBtnBayar().isEnabled());
+            assertTrue(panel.getBtnLanjut().isEnabled());
+
+            // Kedua item sekarang sudah masuk ke keranjang.
+            assertEquals(2, panel.getKeranjangItems().size());
+            assertEquals(
+                    0,
+                    panel.hitungSubtotalKeranjang()
+                            .compareTo(new BigDecimal("15000")));
+        });
+
+        assertTrue(pembayaranRepo.semuaPembayaran().isEmpty());
+    }
+
+    @Test
     void kontrolKeranjangTerkunciSaatPembayaranSedangDiproses() throws Exception {
         MenuRepositoryMemori menuRepo = new MenuRepositoryMemori();
         KategoriMenu kategori = new KategoriMenu(1, "Minuman");
@@ -229,7 +385,8 @@ class PanelKasirTest {
                     menuRepo,
                     new PembayaranService(repoTertahan),
                     new Kasir(2, "Budi", "kasir", "hash", true));
-            p.setStrukHandler(data -> {});
+            p.setStrukHandler(data -> {
+            });
             panelRef.set(p);
         });
         PanelKasir panel = panelRef.get();
@@ -243,7 +400,8 @@ class PanelKasirTest {
 
         assertTrue(mulaiSimpan.await(5, TimeUnit.SECONDS));
 
-        // Selama pembayaran berjalan di SwingWorker, seluruh kontrol keranjang harus terkunci.
+        // Selama pembayaran berjalan di SwingWorker, seluruh kontrol keranjang harus
+        // terkunci.
         SwingUtilities.invokeAndWait(() -> {
             assertTrue(panel.isSedangMembayar());
             assertFalse(panel.getBtnTambah().isEnabled());
@@ -253,7 +411,8 @@ class PanelKasirTest {
             assertFalse(panel.getBtnBayar().isEnabled());
             assertFalse(panel.getBtnLanjut().isEnabled());
 
-            // Pemanggilan programatis tidak boleh mengubah keranjang selama pembayaran berjalan.
+            // Pemanggilan programatis tidak boleh mengubah keranjang selama pembayaran
+            // berjalan.
             panel.getTabelKeranjang().setRowSelectionInterval(0, 0);
             panel.onHapusItem();
             panel.onBatal();
