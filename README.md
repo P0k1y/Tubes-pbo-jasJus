@@ -2,7 +2,7 @@
 
 **ResJus (Restaurant Order & Payment Management System)** adalah rancangan aplikasi desktop untuk mengelola menu, pesanan, pembayaran, antrean dapur, dan laporan penjualan restoran. Aplikasi dirancang menggunakan Java Swing, Maven, MySQL, dan JDBC sebagai proyek akhir mata kuliah Pemrograman Berbasis Objek (PBO).
 
-> **Status pengembangan:** proyek masih dalam tahap awal. Source saat ini baru berisi kerangka `Main`, `Kasir`, dan `Produk`; GUI, proses pemesanan dan pembayaran, serta integrasi MySQL pada dokumen rancangan belum diimplementasikan.
+> **Status pengembangan:** fitur menu, laporan, pengguna, pesanan, dan pembayaran sedang terintegrasi bertahap. Pembayaran saat ini mendukung Tunai, QRIS, dan Transfer sebagai konfirmasi manual kasir, tanpa integrasi payment gateway atau Midtrans.
 
 ## Teknologi
 
@@ -37,7 +37,7 @@ ResJus menggunakan alur **counter service**: pelanggan memesan dan membayar kepa
 - Pengelolaan menu dan kategori: tambah, ubah, hapus, dan cari.
 - Pembuatan pesanan dine-in atau takeaway, dengan nomor meja opsional untuk dine-in.
 - Keranjang pesanan dengan jumlah dan catatan per item.
-- Pembayaran tunai atau non-tunai simulasi, diskon opsional, dan struk.
+- Pembayaran Tunai, QRIS, atau Transfer. QRIS dan Transfer dikonfirmasi manual oleh kasir dan tidak memakai payment gateway.
 - Nomor antrean harian dan tampilan antrean dapur.
 - Perubahan status pesanan oleh koki dan kasir.
 - Riwayat transaksi, pendapatan, dan menu terlaris.
