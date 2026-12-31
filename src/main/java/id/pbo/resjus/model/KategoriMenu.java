@@ -28,7 +28,8 @@ public class KategoriMenu {
             throw new IllegalArgumentException("Nama kategori tidak boleh kosong");
         }
 
-        this.namaKategori = namaKategori.trim();
+        this.namaKategori = ValidasiKolomDatabase.validasiVarchar(
+                namaKategori.trim(), 255, "Nama kategori");
     }
 
     @Override

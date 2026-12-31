@@ -31,13 +31,19 @@ class PesananRepositoryMemoriTest {
     private Pesanan buatPesanan(int id, StatusPesanan status, Integer antrean) {
         MenuItem jus = new MenuItem(1, "J001", "Jus Jeruk", kategori,
                 new BigDecimal("10000"), 10, true);
+        LocalDateTime waktuPesan = LocalDateTime.of(2026, 12, 30, 14, 0);
+        List<DetailPesanan> detail = List.of(new DetailPesanan(jus, 1, null));
+        if (status == StatusPesanan.DRAFT) {
+            return new Pesanan(
+                    id, kasir, TipePesanan.DINE_IN, "1", waktuPesan, detail);
+        }
         return Pesanan.dariDatabase(
                 id,
                 kasir,
                 TipePesanan.DINE_IN,
                 "1",
-                LocalDateTime.of(2026, 12, 30, 14, 0),
-                List.of(new DetailPesanan(jus, 1, null)),
+                waktuPesan,
+                detail,
                 null,
                 status,
                 antrean,
@@ -67,7 +73,7 @@ class PesananRepositoryMemoriTest {
         Pesanan siap = buatPesanan(2, StatusPesanan.SIAP, 2);
         Pesanan selesai = buatPesanan(3, StatusPesanan.SELESAI, 3);
         Pesanan draft = buatPesanan(4, StatusPesanan.DRAFT, null);
-        Pesanan batal = buatPesanan(5, StatusPesanan.DIBATALKAN, null);
+        Pesanan batal = buatPesanan(5, StatusPesanan.DIBATALKAN, 5);
         repo.tambah(diproses);
         repo.tambah(siap);
         repo.tambah(selesai);

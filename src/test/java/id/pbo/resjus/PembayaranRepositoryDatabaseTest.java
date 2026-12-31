@@ -2,6 +2,7 @@ package id.pbo.resjus;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -12,6 +13,7 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Timestamp;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -45,6 +47,7 @@ class PembayaranRepositoryDatabaseTest {
         boolean rolledBack = false;
         boolean dibuka = false;
         int stokUpdateCount = 1;
+        final List<Timestamp> timestamps = new ArrayList<>();
         SQLException errorDetail = null;
         SQLException errorPembayaran = null;
         int nextAntrean = 3;
@@ -87,8 +90,12 @@ class PembayaranRepositoryDatabaseTest {
                 PreparedStatement.class.getClassLoader(),
                 new Class<?>[]{PreparedStatement.class},
                 (p, m, a) -> switch (m.getName()) {
+                    case "setTimestamp" -> {
+                        state.timestamps.add((Timestamp) a[1]);
+                        yield null;
+                    }
                     case "setInt", "setString", "setBigDecimal",
-                            "setDate", "setTimestamp", "setNull", "close" -> null;
+                            "setDate", "setNull", "close" -> null;
                     case "executeQuery" -> fakeIntResult(state.nextAntrean);
                     case "executeUpdate" -> {
                         if (sql.startsWith("INSERT INTO detail_pesanan") && state.errorDetail != null) {
@@ -139,7 +146,7 @@ class PembayaranRepositoryDatabaseTest {
                 kasir,
                 TipePesanan.DINE_IN,
                 "7",
-                LocalDateTime.of(2026, 12, 27, 13, 30),
+                LocalDateTime.of(2026, 12, 27, 13, 30, 0, 123_456_789),
                 List.of(new DetailPesanan(menu, 2, "sedikit es")));
     }
 
@@ -168,11 +175,34 @@ class PembayaranRepositoryDatabaseTest {
         assertTrue(state.sqlLog.get(3).startsWith("UPDATE menu SET stok = stok - ?"));
         assertTrue(state.sqlLog.get(4).startsWith("INSERT INTO pembayaran"));
         assertTrue(state.sqlLog.get(4).contains("'lunas'"));
+        assertEquals(2, state.timestamps.size());
+        for (Timestamp timestamp : state.timestamps) {
+            assertNotNull(timestamp);
+            assertEquals(0, timestamp.getNanos() % 1_000);
+        }
+        assertEquals(123_456_000, state.timestamps.get(0).getNanos());
 
         // Repository tidak mengubah objek memori sebelum service menerapkan hasil commit.
         assertEquals(StatusPesanan.DRAFT, pesanan.getStatus());
         assertNull(pesanan.getNomorAntrean());
         assertEquals(5, pesanan.getDetail().get(0).getMenu().getStok());
+    }
+
+    @Test
+    void pembayaranLunasTanpaWaktuTetapMenyimpanDatetimeNotNull() {
+        FakeDbState state = new FakeDbState();
+        PembayaranRepositoryDatabase repo = new PembayaranRepositoryDatabase(fakeSumber(state));
+        Pesanan pesanan = buatPesanan(new Kasir(2, "Budi", "kasir", "hash", true));
+        PembayaranTunai tunai = new PembayaranTunai(new BigDecimal("50000"));
+        tunai.hitungTagihan(pesanan.hitungSubtotal(), BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO);
+        assertTrue(tunai.prosesPembayaran());
+        tunai.setWaktuBayar(null);
+
+        repo.simpan(pesanan, tunai);
+
+        assertEquals(2, state.timestamps.size());
+        assertNotNull(state.timestamps.get(1));
+        assertEquals(0, state.timestamps.get(1).getNanos() % 1_000);
     }
 
     @Test

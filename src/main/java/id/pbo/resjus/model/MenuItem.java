@@ -30,10 +30,13 @@ public class MenuItem {
         validasi(nama, kategori, harga, stok);
 
         this.idMenu = idMenu;
-        this.kodeMenu = kodeMenu.trim();
-        this.nama = nama.trim();
+        this.kodeMenu = ValidasiKolomDatabase.validasiVarchar(
+                kodeMenu.trim(), 255, "Kode menu");
+        this.nama = ValidasiKolomDatabase.validasiVarchar(
+                nama.trim(), 255, "Nama menu");
         this.kategori = kategori;
-        this.harga = harga;
+        this.harga = ValidasiKolomDatabase.normalisasiDecimal(
+                harga, 12, 2, "Harga menu");
         this.stok = stok;
         this.tersedia = tersedia;
     }
@@ -54,6 +57,7 @@ public class MenuItem {
         if (harga == null || harga.compareTo(BigDecimal.ZERO) <= 0) {
             throw new IllegalArgumentException("Harga harus lebih besar dari 0");
         }
+        ValidasiKolomDatabase.normalisasiDecimal(harga, 12, 2, "Harga menu");
 
         if (stok < 0) {
             throw new IllegalArgumentException("Stok tidak boleh negatif");
@@ -67,9 +71,11 @@ public class MenuItem {
             int stok) {
         validasi(nama, kategori, harga, stok);
 
-        this.nama = nama.trim();
+        this.nama = ValidasiKolomDatabase.validasiVarchar(
+                nama.trim(), 255, "Nama menu");
         this.kategori = kategori;
-        this.harga = harga;
+        this.harga = ValidasiKolomDatabase.normalisasiDecimal(
+                harga, 12, 2, "Harga menu");
         this.stok = stok;
     }
 

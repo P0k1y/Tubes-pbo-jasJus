@@ -13,7 +13,7 @@ public class PembayaranTunai extends Pembayaran {
 
     public PembayaranTunai(BigDecimal uangDiterima) {
         super();
-        this.uangDiterima = uangDiterima;
+        this.uangDiterima = normalisasiUangDiterima(uangDiterima);
     }
 
     public PembayaranTunai(
@@ -29,8 +29,8 @@ public class PembayaranTunai extends Pembayaran {
             boolean berhasil) {
         super(idPembayaran, subtotal, diskonPersen, pajak, serviceCharge,
                 waktuBayar, status, berhasil);
-        this.uangDiterima = uangDiterima;
-        this.kembalian = kembalian;
+        this.uangDiterima = normalisasiUangDiterima(uangDiterima);
+        this.kembalian = normalisasiUangDiterima(kembalian);
     }
 
     public BigDecimal hitungKembalian() {
@@ -74,5 +74,12 @@ public class PembayaranTunai extends Pembayaran {
     @Override
     public BigDecimal getKembalian() {
         return kembalian;
+    }
+
+    private static BigDecimal normalisasiUangDiterima(BigDecimal nilai) {
+        return nilai == null
+                ? null
+                : ValidasiKolomDatabase.normalisasiDecimal(
+                        nilai, 12, 2, "Nominal pembayaran tunai");
     }
 }

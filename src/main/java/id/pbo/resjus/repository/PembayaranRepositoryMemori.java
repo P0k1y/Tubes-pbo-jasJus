@@ -1,6 +1,8 @@
 package id.pbo.resjus.repository;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -41,7 +43,10 @@ public class PembayaranRepositoryMemori implements PembayaranRepository {
             kebutuhanPerMenu.put(idMenu, totalJumlah);
         }
 
-        LocalDate tanggalAntrean = pembayaran.getWaktuBayar().toLocalDate();
+        LocalDateTime waktuBayar = (pembayaran.getWaktuBayar() != null
+                ? pembayaran.getWaktuBayar()
+                : LocalDateTime.now()).truncatedTo(ChronoUnit.MICROS);
+        LocalDate tanggalAntrean = waktuBayar.toLocalDate();
         int nomorAntrean = antreanPerHari.getOrDefault(tanggalAntrean, 0) + 1;
         antreanPerHari.put(tanggalAntrean, nomorAntrean);
 

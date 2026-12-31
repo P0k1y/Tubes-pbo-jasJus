@@ -126,6 +126,46 @@ class MenuItemTest {
         }
 
         @Test
+        void constructorMembatasiPanjangKodeNamaDanHargaSesuaiSql() {
+                assertThrows(
+                                IllegalArgumentException.class,
+                                () -> new MenuItem(
+                                                1, "K".repeat(256), "Nama", kat,
+                                                new BigDecimal("1.00"), 1, true));
+                assertThrows(
+                                IllegalArgumentException.class,
+                                () -> new MenuItem(
+                                                1, "M001", "N".repeat(256), kat,
+                                                new BigDecimal("1.00"), 1, true));
+                assertThrows(
+                                IllegalArgumentException.class,
+                                () -> new MenuItem(
+                                                1, "M001", "Nama", kat,
+                                                new BigDecimal("10000000000.00"), 1, true));
+                assertThrows(
+                                IllegalArgumentException.class,
+                                () -> new MenuItem(
+                                                1, "M001", "Nama", kat,
+                                                new BigDecimal("1.001"), 1, true));
+        }
+
+        @Test
+        void hargaDenganNolDesimalTambahanDinormalisasiTanpaPembulatan() {
+                MenuItem menu = new MenuItem(
+                                1, "M001", "Nama", kat,
+                                new BigDecimal("1.2300"), 1, true);
+
+                assertEquals(new BigDecimal("1.23"), menu.getHarga());
+        }
+
+        @Test
+        void kategoriMembatasiPanjangNamaKolomVarchar() {
+                assertThrows(
+                                IllegalArgumentException.class,
+                                () -> new KategoriMenu(1, "K".repeat(256)));
+        }
+
+        @Test
         void tambahStokMenambahJumlahStok() {
                 MenuItem menu = buatMenu(5);
 
@@ -169,7 +209,7 @@ class MenuItemTest {
 
                 assertEquals("Mie Ayam", menu.getNama());
                 assertEquals(kategoriBaru, menu.getKategori());
-                assertEquals(new BigDecimal("18000"), menu.getHarga());
+                assertEquals(new BigDecimal("18000.00"), menu.getHarga());
                 assertEquals(10, menu.getStok());
         }
 
@@ -187,7 +227,7 @@ class MenuItemTest {
 
                 assertEquals("Nasi Goreng", menu.getNama());
                 assertEquals(5, menu.getStok());
-                assertEquals(new BigDecimal("25000"), menu.getHarga());
+                assertEquals(new BigDecimal("25000.00"), menu.getHarga());
         }
 
         @Test

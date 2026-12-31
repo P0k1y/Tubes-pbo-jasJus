@@ -19,7 +19,8 @@ public class DetailPesanan {
             throw new IllegalArgumentException("Stok menu tidak mencukupi.");
         }
         this.jumlah = jumlah;
-        this.hargaSatuan = menu.getHarga();
+        this.hargaSatuan = ValidasiKolomDatabase.normalisasiDecimal(
+                menu.getHarga(), 12, 2, "Harga satuan");
         this.catatan = normalisasiCatatan(catatan);
     }
 
@@ -38,7 +39,8 @@ public class DetailPesanan {
             throw new IllegalArgumentException("Harga satuan harus lebih dari 0.");
         }
         this.jumlah = jumlah;
-        this.hargaSatuan = hargaSatuan;
+        this.hargaSatuan = ValidasiKolomDatabase.normalisasiDecimal(
+                hargaSatuan, 12, 2, "Harga satuan");
         this.catatan = normalisasiCatatan(catatan);
     }
 
@@ -49,6 +51,10 @@ public class DetailPesanan {
             int jumlah,
             BigDecimal hargaSatuan,
             String catatan) {
+        if (idDetail <= 0) {
+            throw new IllegalArgumentException(
+                    "ID detail pesanan tersimpan harus lebih dari 0.");
+        }
         return new DetailPesanan(idDetail, menu, jumlah, hargaSatuan, catatan);
     }
 
@@ -85,7 +91,9 @@ public class DetailPesanan {
     }
 
     private static String normalisasiCatatan(String catatan) {
-        return catatan == null || catatan.isBlank() ? null : catatan.trim();
+        return catatan == null || catatan.isBlank()
+                ? null
+                : ValidasiKolomDatabase.validasiText(catatan.trim(), "Catatan item");
     }
 
     public int getIdDetail() { return idDetail; }

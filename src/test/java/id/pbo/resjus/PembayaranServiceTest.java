@@ -2,6 +2,7 @@ package id.pbo.resjus;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -73,6 +74,8 @@ class PembayaranServiceTest {
         assertSame(tunai, hasil);
         assertTrue(hasil.isBerhasil());
         assertEquals(StatusPembayaran.LUNAS, hasil.getStatus());
+        assertNotNull(hasil.getWaktuBayar());
+        assertEquals(0, hasil.getWaktuBayar().getNano() % 1_000);
         assertEquals("TUNAI", hasil.getNamaMetode());
         assertEquals(0, hasil.getDiskonNominal().compareTo(new BigDecimal("2000")));
         assertEquals(0, hasil.getTotalTagihan().compareTo(new BigDecimal("19000")));
@@ -155,6 +158,107 @@ class PembayaranServiceTest {
                 () -> service.prosesPembayaran(
                         pesanan, tunai, new BigDecimal("-1"), BigDecimal.ZERO, BigDecimal.ZERO));
         assertEquals(StatusPesanan.DRAFT, pesanan.getStatus());
+    }
+
+    @Test
+    void nilaiPembayaranDenganSkalaBerlebihDitolakSebelumPenyimpanan() {
+        Pesanan pesanan = buatPesanan(TipePesanan.DINE_IN, "1");
+        PembayaranTunai tunai = new PembayaranTunai(new BigDecimal("30000.00"));
+
+        assertThrows(IllegalArgumentException.class,
+                () -> service.prosesPembayaran(
+                        pesanan,
+                        tunai,
+                        BigDecimal.ZERO,
+                        new BigDecimal("0.001"),
+                        BigDecimal.ZERO));
+
+        assertEquals(StatusPesanan.DRAFT, pesanan.getStatus());
+        assertEquals(10, pesanan.getDetail().get(0).getMenu().getStok());
+        assertTrue(repository.semuaPembayaran().isEmpty());
+    }
+
+    @Test
+    void inputTagihanDenganLebihDariDuaDesimalDitolakTanpaPembulatan() {
+        PembayaranTunai tunai = new PembayaranTunai(new BigDecimal("30000"));
+
+        assertThrows(IllegalArgumentException.class,
+                () -> tunai.hitungTagihan(
+                        new BigDecimal("100.001"),
+                        BigDecimal.ZERO,
+                        BigDecimal.ZERO,
+                        BigDecimal.ZERO));
+        assertNull(tunai.getSubtotal());
+
+        assertThrows(IllegalArgumentException.class,
+                () -> tunai.hitungTagihan(
+                        new BigDecimal("100.00"),
+                        new BigDecimal("1.001"),
+                        BigDecimal.ZERO,
+                        BigDecimal.ZERO));
+        assertNull(tunai.getSubtotal());
+    }
+
+    @Test
+    void pembayaranMenungguBolehTanpaWaktuDanWaktuBayarDibatasiMikrodetik() {
+        PembayaranNonTunai menunggu = new PembayaranNonTunai(
+                MetodePembayaran.QRIS, null, false);
+        assertNull(menunggu.getWaktuBayar());
+
+        LocalDateTime waktuDenganNanos = LocalDateTime.of(
+                2026, 12, 31, 10, 15, 20, 123_456_789);
+        PembayaranNonTunai pembayaran = new PembayaranNonTunai(
+                0,
+                MetodePembayaran.QRIS,
+                new BigDecimal("100.00"),
+                BigDecimal.ZERO,
+                BigDecimal.ZERO,
+                BigDecimal.ZERO,
+                null,
+                false,
+                waktuDenganNanos,
+                StatusPembayaran.MENUNGGU,
+                false);
+
+        assertEquals(waktuDenganNanos.withNano(123_456_000), pembayaran.getWaktuBayar());
+        pembayaran.setWaktuBayar(waktuDenganNanos.withNano(987_654_321));
+        assertEquals(987_654_000, pembayaran.getWaktuBayar().getNano());
+        pembayaran.setWaktuBayar(null);
+        assertNull(pembayaran.getWaktuBayar());
+    }
+
+    @Test
+    void nominalUangDanTotalTidakBolehMelampauiPresisiDecimal() {
+        assertThrows(IllegalArgumentException.class,
+                () -> new PembayaranTunai(new BigDecimal("10000000000.00")));
+
+        PembayaranTunai tunai = new PembayaranTunai(new BigDecimal("1000000000.00"));
+        assertThrows(IllegalArgumentException.class,
+                () -> tunai.hitungTagihan(
+                        new BigDecimal("9999999999.99"),
+                        BigDecimal.ZERO,
+                        new BigDecimal("0.01"),
+                        BigDecimal.ZERO));
+        assertNull(tunai.getSubtotal());
+    }
+
+    @Test
+    void catatanDanReferensiTeksDibatasiBerdasarkanUkuranByte() {
+        String melebihiText = "é".repeat(32_768);
+        MenuItem menu = buatMenu(1, "J001", "Jus Jeruk", "10000", 10);
+        Kasir kasirAktif = new Kasir(2, "Budi", "kasir", "hash", true);
+
+        assertThrows(IllegalArgumentException.class,
+                () -> new Pesanan(
+                        0, kasirAktif, TipePesanan.TAKEAWAY, null,
+                        LocalDateTime.now(),
+                        List.of(new DetailPesanan(menu, 1, null)),
+                        melebihiText));
+        assertThrows(IllegalArgumentException.class,
+                () -> new DetailPesanan(menu, 1, melebihiText));
+        assertThrows(IllegalArgumentException.class,
+                () -> new PembayaranNonTunai(
+                        MetodePembayaran.QRIS, melebihiText, true));
     }
 
     @Test

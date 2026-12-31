@@ -42,12 +42,11 @@ CREATE TABLE IF NOT EXISTS pesanan (
     nomor_antrean INT NOT NULL,
     tanggal_antrean DATE NOT NULL,
     tipe_pesanan ENUM('dine_in', 'takeaway') NOT NULL,
-    nomor_meja VARCHAR(10) NULL,
-    nama_pelanggan VARCHAR(100) NULL,
-    waktu_pesan DATETIME NOT NULL,
+    nomor_meja VARCHAR(255) NULL,
+    waktu_pesan DATETIME(6) NOT NULL,
     status_pesanan ENUM('diproses', 'siap', 'selesai', 'dibatalkan')
         NOT NULL DEFAULT 'diproses',
-    catatan VARCHAR(255) NULL,
+    catatan TEXT NULL,
     CONSTRAINT uq_pesanan_antrean UNIQUE (tanggal_antrean, nomor_antrean),
     CONSTRAINT fk_pesanan_kasir FOREIGN KEY (id_kasir)
         REFERENCES pengguna(id_pengguna) ON DELETE RESTRICT ON UPDATE CASCADE,
@@ -62,7 +61,7 @@ CREATE TABLE IF NOT EXISTS detail_pesanan (
     id_menu INT NOT NULL,
     jumlah INT NOT NULL,
     harga_satuan DECIMAL(12,2) NOT NULL,
-    catatan VARCHAR(255) NULL,
+    catatan TEXT NULL,
     CONSTRAINT fk_detail_pesanan_pesanan FOREIGN KEY (id_pesanan)
         REFERENCES pesanan(id_pesanan) ON DELETE CASCADE ON UPDATE CASCADE,
     CONSTRAINT fk_detail_pesanan_menu FOREIGN KEY (id_menu)
@@ -83,8 +82,8 @@ CREATE TABLE IF NOT EXISTS pembayaran (
     total DECIMAL(12,2) NOT NULL,
     uang_diterima DECIMAL(12,2) NULL,
     kembalian DECIMAL(12,2) NULL,
-    kode_referensi VARCHAR(100) NULL,
-    waktu_bayar DATETIME NOT NULL,
+    kode_referensi TEXT NULL,
+    waktu_bayar DATETIME(6) NOT NULL,
     status ENUM('menunggu', 'lunas', 'gagal', 'dibatalkan') NOT NULL,
     CONSTRAINT uq_pembayaran_pesanan UNIQUE (id_pesanan),
     CONSTRAINT fk_pembayaran_pesanan FOREIGN KEY (id_pesanan)

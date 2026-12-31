@@ -55,17 +55,21 @@ public class Pesanan {
         this.kasir = Objects.requireNonNull(kasir, "Kasir tidak boleh null.");
         this.tipe = Objects.requireNonNull(tipe, "Tipe pesanan tidak boleh null.");
         // Nomor meja bersifat opsional untuk DINE_IN dan selalu null untuk TAKEAWAY.
-        this.nomorMeja = tipe == TipePesanan.DINE_IN
+        String mejaBersih = tipe == TipePesanan.DINE_IN
                 && nomorMeja != null && !nomorMeja.isBlank()
                         ? nomorMeja.trim()
                         : null;
-        this.waktuPesan = Objects.requireNonNull(waktuPesan, "Waktu pesan tidak boleh null.");
+        this.nomorMeja = mejaBersih == null
+                ? null
+                : ValidasiKolomDatabase.validasiVarchar(mejaBersih, 255, "Nomor meja");
+        this.waktuPesan = ValidasiKolomDatabase.normalisasiDatetime6(
+                Objects.requireNonNull(waktuPesan, "Waktu pesan tidak boleh null."));
         if (detail == null || detail.isEmpty()) {
             throw new IllegalArgumentException("Pesanan minimal memiliki satu item.");
         }
         this.idPesanan = idPesanan;
         this.detail = new ArrayList<>(detail);
-        this.catatan = catatan == null || catatan.isBlank() ? null : catatan.trim();
+        this.catatan = normalisasiCatatan(catatan);
         this.status = StatusPesanan.DRAFT;
     }
 
@@ -81,9 +85,21 @@ public class Pesanan {
             StatusPesanan status,
             Integer nomorAntrean,
             LocalDate tanggalAntrean) {
+        if (idPesanan <= 0) {
+            throw new IllegalArgumentException("ID pesanan tersimpan harus lebih dari 0.");
+        }
+        if (nomorAntrean == null || nomorAntrean <= 0) {
+            throw new IllegalArgumentException("Nomor antrean tersimpan harus lebih dari 0.");
+        }
+        if (tanggalAntrean == null) {
+            throw new IllegalArgumentException("Tanggal antrean tidak boleh null.");
+        }
+        if (status == null) {
+            throw new IllegalArgumentException("Status pesanan tidak boleh null.");
+        }
         Pesanan pesanan = new Pesanan(
                 idPesanan, kasir, tipe, nomorMeja, waktuPesan, detail, catatan);
-        pesanan.status = Objects.requireNonNull(status, "Status pesanan tidak boleh null.");
+        pesanan.status = status;
         pesanan.nomorAntrean = nomorAntrean;
         pesanan.tanggalAntrean = tanggalAntrean;
         return pesanan;
@@ -176,7 +192,7 @@ public class Pesanan {
     public List<DetailPesanan> getDetail() { return Collections.unmodifiableList(detail); }
     public String getCatatan() { return catatan; }
     public void setCatatan(String catatan) {
-        this.catatan = catatan == null || catatan.isBlank() ? null : catatan.trim();
+        this.catatan = normalisasiCatatan(catatan);
     }
     public StatusPesanan getStatus() { return status; }
     public Integer getNomorAntrean() { return nomorAntrean; }
@@ -184,5 +200,11 @@ public class Pesanan {
     public Pembayaran getPembayaran() { return pembayaran; }
     public void setPembayaran(Pembayaran pembayaran) {
         this.pembayaran = Objects.requireNonNull(pembayaran, "Pembayaran tidak boleh null.");
+    }
+
+    private static String normalisasiCatatan(String catatan) {
+        return catatan == null || catatan.isBlank()
+                ? null
+                : ValidasiKolomDatabase.validasiText(catatan.trim(), "Catatan pesanan");
     }
 }

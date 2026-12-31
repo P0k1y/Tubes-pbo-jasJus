@@ -16,9 +16,18 @@ public abstract class Pengguna {
             String username,
             String passwordHash,
             boolean aktif) {
+        if (nama == null) {
+            throw new IllegalArgumentException("Nama pengguna tidak boleh null.");
+        }
         if (username == null || username.isBlank()) {
             throw new IllegalArgumentException("Username tidak boleh kosong");
         }
+        ValidasiKolomDatabase.validasiVarchar(nama, 255, "Nama pengguna");
+        ValidasiKolomDatabase.validasiVarchar(username, 255, "Username");
+        if (passwordHash == null) {
+            throw new IllegalArgumentException("Password hash tidak boleh null.");
+        }
+        ValidasiKolomDatabase.validasiVarchar(passwordHash, 60, "Password hash");
         this.idPengguna = idPengguna;
         this.nama = nama;
         this.username = username;
@@ -50,7 +59,12 @@ public abstract class Pengguna {
 
     public int getIdPengguna() { return idPengguna; }
     public String getNama() { return nama; }
-    public void setNama(String nama) { this.nama = nama; }
+    public void setNama(String nama) {
+        if (nama == null) {
+            throw new IllegalArgumentException("Nama pengguna tidak boleh null.");
+        }
+        this.nama = ValidasiKolomDatabase.validasiVarchar(nama, 255, "Nama pengguna");
+    }
     public String getUsername() { return username; }
     public boolean isAktif() { return aktif; }
     public void setAktif(boolean aktif) { this.aktif = aktif; }

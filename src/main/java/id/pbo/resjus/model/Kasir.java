@@ -2,6 +2,7 @@ package id.pbo.resjus.model;
 
 public class Kasir extends Pengguna {
 
+    private static final String PASSWORD_HASH_TANPA_LOGIN = "!NO_LOGIN!";
     private final String idKasir;
 
     public Kasir(
@@ -14,9 +15,14 @@ public class Kasir extends Pengguna {
         this.idKasir = String.valueOf(id);
     }
 
+    /** Konstruktor untuk proyeksi antrean yang tidak memuat kredensial login. */
+    public Kasir(int id, String nama, String username, boolean aktif) {
+        this(id, nama, username, PASSWORD_HASH_TANPA_LOGIN, aktif);
+    }
+
     /** Konstruktor ringkas tanpa akun login (struk dan pengujian). */
     public Kasir(String idKasir, String nama) {
-        super(0, nama, idKasir, null, true);
+        super(0, nama, idKasir, PASSWORD_HASH_TANPA_LOGIN, true);
         this.idKasir = idKasir;
     }
 

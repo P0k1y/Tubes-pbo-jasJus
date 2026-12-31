@@ -9,6 +9,7 @@ import java.time.LocalDateTime;
  * Turunan: {@link PembayaranTunai} dan {@link PembayaranNonTunai}.
  */
 public abstract class Pembayaran {
+
     protected int idPembayaran;
     protected BigDecimal subtotal;
     protected BigDecimal diskonPersen;
@@ -34,13 +35,21 @@ public abstract class Pembayaran {
             LocalDateTime waktuBayar,
             StatusPembayaran status,
             boolean berhasil) {
+
         if (idPembayaran < 0) {
-            throw new IllegalArgumentException("ID pembayaran tidak boleh negatif.");
+            throw new IllegalArgumentException(
+                    "ID pembayaran tidak boleh negatif.");
         }
+
         this.idPembayaran = idPembayaran;
         hitungTagihan(subtotal, diskonPersen, pajak, serviceCharge);
-        this.waktuBayar = waktuBayar;
-        this.status = status == null ? StatusPembayaran.MENUNGGU : status;
+
+        this.waktuBayar = ValidasiKolomDatabase.normalisasiDatetime6(waktuBayar);
+
+        this.status = status == null
+                ? StatusPembayaran.MENUNGGU
+                : status;
+
         this.berhasil = berhasil;
     }
 
@@ -52,25 +61,53 @@ public abstract class Pembayaran {
             BigDecimal diskonPersen,
             BigDecimal pajak,
             BigDecimal serviceCharge) {
-        BigDecimal sub = validasiTidakNegatif(subtotal, "Subtotal");
-        BigDecimal persen = diskonPersen == null ? BigDecimal.ZERO : diskonPersen;
+
+        BigDecimal sub = ValidasiKolomDatabase.normalisasiDecimal(
+                validasiTidakNegatif(subtotal, "Subtotal"),
+                12, 2, "Subtotal");
+
+        BigDecimal persen = ValidasiKolomDatabase.normalisasiDecimal(
+                diskonPersen == null ? BigDecimal.ZERO : diskonPersen,
+                5, 2, "Persentase diskon");
+
         if (persen.compareTo(BigDecimal.ZERO) < 0
                 || persen.compareTo(BigDecimal.valueOf(100)) > 0) {
             throw new IllegalArgumentException(
                     "Diskon harus berada pada rentang 0 sampai 100 persen.");
         }
-        BigDecimal pjk = pajak == null ? BigDecimal.ZERO : validasiTidakNegatif(pajak, "Pajak");
-        BigDecimal svc = serviceCharge == null
-                ? BigDecimal.ZERO
-                : validasiTidakNegatif(serviceCharge, "Service charge");
+
+        BigDecimal pjk = ValidasiKolomDatabase.normalisasiDecimal(
+                pajak == null
+                        ? BigDecimal.ZERO
+                        : validasiTidakNegatif(pajak, "Pajak"),
+                12, 2, "Pajak");
+
+        BigDecimal svc = ValidasiKolomDatabase.normalisasiDecimal(
+                serviceCharge == null
+                        ? BigDecimal.ZERO
+                        : validasiTidakNegatif(
+                                serviceCharge, "Service charge"),
+                12, 2, "Service charge");
+
+        BigDecimal diskonNominalBaru = ValidasiKolomDatabase.normalisasiDecimal(
+                sub.multiply(persen).divide(
+                        BigDecimal.valueOf(100),
+                        2,
+                        RoundingMode.HALF_UP),
+                12, 2, "Nominal diskon");
+
+        BigDecimal totalTagihanBaru = ValidasiKolomDatabase.normalisasiDecimal(
+                sub.subtract(diskonNominalBaru)
+                        .add(pjk)
+                        .add(svc),
+                12, 2, "Total tagihan");
 
         this.subtotal = sub;
         this.diskonPersen = persen;
-        this.diskonNominal = sub.multiply(persen)
-                .divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
+        this.diskonNominal = diskonNominalBaru;
         this.pajak = pjk;
         this.serviceCharge = svc;
-        this.totalTagihan = sub.subtract(this.diskonNominal).add(pjk).add(svc);
+        this.totalTagihan = totalTagihanBaru;
     }
 
     public abstract boolean prosesPembayaran();
@@ -90,8 +127,10 @@ public abstract class Pembayaran {
     protected void tandaiLunas() {
         this.berhasil = true;
         this.status = StatusPembayaran.LUNAS;
+
         if (this.waktuBayar == null) {
-            this.waktuBayar = LocalDateTime.now();
+            this.waktuBayar = ValidasiKolomDatabase.normalisasiDatetime6(
+                    LocalDateTime.now());
         }
     }
 
@@ -102,10 +141,15 @@ public abstract class Pembayaran {
         }
     }
 
-    protected static BigDecimal validasiTidakNegatif(BigDecimal nilai, String nama) {
+    protected static BigDecimal validasiTidakNegatif(
+            BigDecimal nilai,
+            String nama) {
+
         if (nilai == null || nilai.compareTo(BigDecimal.ZERO) < 0) {
-            throw new IllegalArgumentException(nama + " tidak boleh kosong atau negatif.");
+            throw new IllegalArgumentException(
+                    nama + " tidak boleh kosong atau negatif.");
         }
+
         return nilai;
     }
 
@@ -115,8 +159,10 @@ public abstract class Pembayaran {
 
     public void setIdPembayaran(int idPembayaran) {
         if (idPembayaran <= 0) {
-            throw new IllegalArgumentException("ID pembayaran harus lebih dari 0.");
+            throw new IllegalArgumentException(
+                    "ID pembayaran harus lebih dari 0.");
         }
+
         this.idPembayaran = idPembayaran;
     }
 
@@ -132,7 +178,6 @@ public abstract class Pembayaran {
         return diskonNominal;
     }
 
-    /** Alias ringkas untuk diskon nominal. */
     public BigDecimal getDiskon() {
         return diskonNominal;
     }
@@ -149,7 +194,6 @@ public abstract class Pembayaran {
         return totalTagihan;
     }
 
-    /** Alias ringkas untuk total tagihan. */
     public BigDecimal getTotal() {
         return totalTagihan;
     }
@@ -171,7 +215,7 @@ public abstract class Pembayaran {
     }
 
     public void setWaktuBayar(LocalDateTime waktuBayar) {
-        this.waktuBayar = waktuBayar;
+        this.waktuBayar = ValidasiKolomDatabase.normalisasiDatetime6(waktuBayar);
     }
 
     public StatusPembayaran getStatus() {

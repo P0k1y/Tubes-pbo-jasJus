@@ -53,6 +53,10 @@ class PenggunaTest {
         Kasir k = new Kasir("K001", "Budi");
         assertEquals("Budi", k.getNama());
         assertEquals("K001", k.getIdKasir());
+        assertFalse(k.cekLogin("K001", "apa saja"));
+
+        Kasir proyeksiAntrean = new Kasir(2, "Budi", "kasir", true);
+        assertFalse(proyeksiAntrean.cekLogin("kasir", "apa saja"));
     }
 
         @Test
@@ -67,5 +71,39 @@ class PenggunaTest {
                 () -> new Admin(1, "A", "", "h", true));
         assertThrows(IllegalArgumentException.class,
                 () -> new Koki(1, "O", "   ", "h", true));
+    }
+
+    @Test
+    void namaPenggunaWajibAdaDanTidakDapatDikosongkan() {
+        assertThrows(IllegalArgumentException.class,
+                () -> new Admin(1, null, "admin", "h", true));
+
+        Pengguna pengguna = new Admin(1, "Admin", "admin", "h", true);
+        assertThrows(IllegalArgumentException.class, () -> pengguna.setNama(null));
+        assertEquals("Admin", pengguna.getNama());
+    }
+
+    @Test
+    void passwordHashWajibTidakNull() {
+        assertThrows(IllegalArgumentException.class,
+                () -> new Kasir(1, "Budi", "budi", null, true));
+
+        assertTrue(new Kasir(1, "Budi", "budi", Pengguna.hash("rahasia"), true)
+                .cekLogin("budi", "rahasia"));
+    }
+
+    @Test
+    void panjangNilaiPenggunaSesuaiKolomDatabase() {
+        assertThrows(IllegalArgumentException.class,
+                () -> new Kasir(1, "Budi", "u".repeat(256), "h", true));
+        assertThrows(IllegalArgumentException.class,
+                () -> new Kasir(1, "n".repeat(256), "budi", "h", true));
+        assertThrows(IllegalArgumentException.class,
+                () -> new Kasir(1, "Budi", "budi", "h".repeat(61), true));
+
+        Pengguna pengguna = new Kasir(1, "Budi", "budi", "h", true);
+        assertThrows(IllegalArgumentException.class,
+                () -> pengguna.setNama("n".repeat(256)));
+        assertEquals("Budi", pengguna.getNama());
     }
 }

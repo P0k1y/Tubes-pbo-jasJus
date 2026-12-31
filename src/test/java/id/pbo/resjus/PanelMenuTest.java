@@ -198,7 +198,7 @@ class PanelMenuTest {
         MenuItem updated = menuRepo.cariKode("M001");
         assertNotNull(updated);
         assertEquals("Nasi Goreng Spesial", updated.getNama());
-        assertEquals(new BigDecimal("28000"), updated.getHarga());
+        assertEquals(new BigDecimal("28000.00"), updated.getHarga());
         assertEquals(12, updated.getStok());
 
         SwingUtilities.invokeAndWait(() -> panel.getTabelMenu().setRowSelectionInterval(0, 0));

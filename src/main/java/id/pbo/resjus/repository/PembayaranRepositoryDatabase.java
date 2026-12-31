@@ -11,6 +11,7 @@ import java.sql.Timestamp;
 import java.sql.Types;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.Locale;
 import java.util.Objects;
 
@@ -29,10 +30,12 @@ import id.pbo.resjus.model.StatusPembayaran;
  * 6. COMMIT (atau ROLLBACK penuh bila salah satu langkah gagal)
  *
  * Keamanan konkurensi nomor antrean:
- * - Memakai `SELECT ... FOR UPDATE` + constraint unik `(tanggal_antrean, nomor_antrean)`.
+ * - Memakai `SELECT ... FOR UPDATE` + constraint unik `(tanggal_antrean,
+ * nomor_antrean)`.
  * - Bila dua transaksi bersamaan bentrok (MySQL error 1062 duplicate key atau
- *   1213 deadlock, termasuk kasus pesanan pertama hari itu saat gap lock belum
- *   menahan baris), transaksi di-rollback lalu diulang hingga {@value #MAX_PERCOBAAN} kali.
+ * 1213 deadlock, termasuk kasus pesanan pertama hari itu saat gap lock belum
+ * menahan baris), transaksi di-rollback lalu diulang hingga
+ * {@value #MAX_PERCOBAAN} kali.
  */
 public class PembayaranRepositoryDatabase implements PembayaranRepository {
 
@@ -40,30 +43,25 @@ public class PembayaranRepositoryDatabase implements PembayaranRepository {
     private static final int MYSQL_DUPLICATE_KEY = 1062;
     private static final int MYSQL_DEADLOCK = 1213;
 
-    private static final String SQL_ANTREAN_BERIKUTNYA =
-            "SELECT COALESCE(MAX(nomor_antrean), 0) + 1 AS nomor_berikutnya "
-                    + "FROM pesanan WHERE tanggal_antrean = ? FOR UPDATE";
+    private static final String SQL_ANTREAN_BERIKUTNYA = "SELECT COALESCE(MAX(nomor_antrean), 0) + 1 AS nomor_berikutnya "
+            + "FROM pesanan WHERE tanggal_antrean = ? FOR UPDATE";
 
-    private static final String SQL_INSERT_PESANAN =
-            "INSERT INTO pesanan "
-                    + "(id_kasir, nomor_antrean, tanggal_antrean, tipe_pesanan, "
-                    + "nomor_meja, waktu_pesan, status_pesanan, catatan) "
-                    + "VALUES (?, ?, ?, ?, ?, ?, 'diproses', ?)";
+    private static final String SQL_INSERT_PESANAN = "INSERT INTO pesanan "
+            + "(id_kasir, nomor_antrean, tanggal_antrean, tipe_pesanan, "
+            + "nomor_meja, waktu_pesan, status_pesanan, catatan) "
+            + "VALUES (?, ?, ?, ?, ?, ?, 'diproses', ?)";
 
-    private static final String SQL_INSERT_DETAIL =
-            "INSERT INTO detail_pesanan "
-                    + "(id_pesanan, id_menu, jumlah, harga_satuan, catatan) "
-                    + "VALUES (?, ?, ?, ?, ?)";
+    private static final String SQL_INSERT_DETAIL = "INSERT INTO detail_pesanan "
+            + "(id_pesanan, id_menu, jumlah, harga_satuan, catatan) "
+            + "VALUES (?, ?, ?, ?, ?)";
 
-    private static final String SQL_KURANGI_STOK =
-            "UPDATE menu SET stok = stok - ? WHERE id_menu = ? AND stok >= ?";
+    private static final String SQL_KURANGI_STOK = "UPDATE menu SET stok = stok - ? WHERE id_menu = ? AND stok >= ?";
 
-    private static final String SQL_INSERT_PEMBAYARAN =
-            "INSERT INTO pembayaran "
-                    + "(id_pesanan, metode, subtotal, diskon_persen, diskon_nominal, "
-                    + "pajak, service_charge, total, uang_diterima, kembalian, "
-                    + "kode_referensi, waktu_bayar, status) "
-                    + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'lunas')";
+    private static final String SQL_INSERT_PEMBAYARAN = "INSERT INTO pembayaran "
+            + "(id_pesanan, metode, subtotal, diskon_persen, diskon_nominal, "
+            + "pajak, service_charge, total, uang_diterima, kembalian, "
+            + "kode_referensi, waktu_bayar, status) "
+            + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'lunas')";
 
     private final SumberKoneksi sumberKoneksi;
 
@@ -93,9 +91,9 @@ public class PembayaranRepositoryDatabase implements PembayaranRepository {
                     "Pesanan minimal memiliki satu item.");
         }
 
-        LocalDateTime waktuBayar = pembayaran.getWaktuBayar() != null
+        LocalDateTime waktuBayar = (pembayaran.getWaktuBayar() != null
                 ? pembayaran.getWaktuBayar()
-                : LocalDateTime.now();
+                : LocalDateTime.now()).truncatedTo(ChronoUnit.MICROS);
         LocalDate tanggalAntrean = waktuBayar.toLocalDate();
 
         try (Connection connection = sumberKoneksi.buka()) {

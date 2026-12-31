@@ -165,14 +165,13 @@ public class PesananRepositoryDatabase implements PesananRepository {
                 rs.getInt("id_kasir"),
                 rs.getString("nama_kasir"),
                 rs.getString("username_kasir"),
-                null,
                 true);
         TipePesanan tipe = TipePesanan.valueOf(
                 rs.getString("tipe_pesanan").trim().toUpperCase(Locale.ROOT));
         StatusPesanan status = StatusPesanan.valueOf(
                 rs.getString("status_pesanan").trim().toUpperCase(Locale.ROOT));
         Timestamp waktuTs = rs.getTimestamp("waktu_pesan");
-        LocalDateTime waktuPesan = waktuTs != null ? waktuTs.toLocalDateTime() : LocalDateTime.now();
+        LocalDateTime waktuPesan = waktuTs != null ? waktuTs.toLocalDateTime() : null;
         Date tanggalSql = rs.getDate("tanggal_antrean");
         LocalDate tanggalAntrean = tanggalSql != null ? tanggalSql.toLocalDate() : null;
         int nomorAntrean = rs.getInt("nomor_antrean");

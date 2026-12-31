@@ -25,9 +25,7 @@ public class PembayaranNonTunai extends Pembayaran {
                     "Jenis pembayaran non-tunai harus QRIS atau TRANSFER.");
         }
         this.jenis = jenis;
-        this.kodeReferensi = kodeReferensi == null || kodeReferensi.isBlank()
-                ? null
-                : kodeReferensi.trim();
+        this.kodeReferensi = normalisasiKodeReferensi(kodeReferensi);
         this.dikonfirmasiKasir = dikonfirmasiKasir;
     }
 
@@ -51,9 +49,7 @@ public class PembayaranNonTunai extends Pembayaran {
                     "Jenis pembayaran non-tunai harus QRIS atau TRANSFER.");
         }
         this.jenis = jenis;
-        this.kodeReferensi = kodeReferensi == null || kodeReferensi.isBlank()
-                ? null
-                : kodeReferensi.trim();
+        this.kodeReferensi = normalisasiKodeReferensi(kodeReferensi);
         this.dikonfirmasiKasir = dikonfirmasiKasir;
     }
 
@@ -88,5 +84,12 @@ public class PembayaranNonTunai extends Pembayaran {
 
     public void setDikonfirmasiKasir(boolean dikonfirmasiKasir) {
         this.dikonfirmasiKasir = dikonfirmasiKasir;
+    }
+
+    private static String normalisasiKodeReferensi(String kodeReferensi) {
+        return kodeReferensi == null || kodeReferensi.isBlank()
+                ? null
+                : ValidasiKolomDatabase.validasiText(
+                        kodeReferensi.trim(), "Kode referensi pembayaran");
     }
 }

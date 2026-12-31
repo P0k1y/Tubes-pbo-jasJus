@@ -134,7 +134,7 @@ class MenuServiceTest {
                 assertEquals("Mie Ayam", hasil.getNama());
                 assertEquals(minuman.getIdKategori(),
                                 hasil.getKategori().getIdKategori());
-                assertEquals(new BigDecimal("18000"), hasil.getHarga());
+                assertEquals(new BigDecimal("18000.00"), hasil.getHarga());
                 assertEquals(8, hasil.getStok());
                 assertFalse(hasil.isTersedia());
         }
